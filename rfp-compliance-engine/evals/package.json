@@ -1,0 +1,16 @@
+{
+  "name": "evals",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "eval": "tsx run_evals.ts",
+    "eval:e2e": "tsx run_evals.ts --e2e",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}

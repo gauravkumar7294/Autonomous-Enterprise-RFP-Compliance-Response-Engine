@@ -1,0 +1,22 @@
+NORTHWIND ANALYTICS - HR SECURITY PROCEDURES (v2.1)
+Effective: 1 March 2026   Expiry: 28 February 2027   Owner: VP People
+
+1. BACKGROUND CHECKS
+All employees and contractors undergo criminal background and employment
+verification checks before their start date, where permitted by local law.
+
+2. CONFIDENTIALITY
+Every employee and contractor signs a confidentiality and acceptable use
+agreement before receiving access to any company system.
+
+3. ONBOARDING AND TRAINING
+New hires complete security awareness training within their first 7 days.
+All staff repeat the training annually. Completion is tracked in the HR system.
+
+4. OFFBOARDING
+On termination, all access is revoked within 24 hours and company devices are
+returned or remotely wiped.
+
+5. DISCIPLINARY PROCESS
+Violations of security policy are handled through a documented disciplinary
+process that may lead to termination.

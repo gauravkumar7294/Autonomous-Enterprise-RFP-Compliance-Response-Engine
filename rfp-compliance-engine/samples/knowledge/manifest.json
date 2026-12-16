@@ -1,0 +1,8 @@
+[
+  { "file": "soc2_type2_2026.md", "title": "SOC 2 Type II Report 2026", "doc_type": "SOC2", "domain": "Security", "version": "2026", "effective_at": "2026-03-01", "expires_at": "2027-02-28" },
+  { "file": "information_security_policy_v4.md", "title": "Information Security Policy", "doc_type": "POLICY", "domain": "Security", "version": "4.0", "effective_at": "2025-06-01", "expires_at": "2027-06-01" },
+  { "file": "encryption_standard_2023.md", "title": "Encryption Standard (Legacy)", "doc_type": "POLICY", "domain": "Encryption", "version": "1.2", "effective_at": "2023-01-01", "expires_at": "2023-12-31" },
+  { "file": "architecture_overview.md", "title": "Platform Architecture Overview", "doc_type": "ARCHITECTURE", "domain": "Architecture", "version": "3.1", "effective_at": "2026-01-15", "expires_at": null },
+  { "file": "privacy_dpa.md", "title": "Data Processing Addendum", "doc_type": "DPA", "domain": "Privacy", "version": "2.0", "effective_at": "2025-09-01", "expires_at": null },
+  { "file": "past_rfp_globex_2026.md", "title": "Approved RFP Response – Globex 2026", "doc_type": "PAST_RFP", "domain": "General", "version": "1.0", "effective_at": "2026-05-10", "expires_at": "2027-05-10" }
+]

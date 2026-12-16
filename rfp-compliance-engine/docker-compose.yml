@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: rfp
+      POSTGRES_PASSWORD: rfp
+      POSTGRES_DB: rfp
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rfp"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    command: ["npm", "run", "start:api", "-w", "backend"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://rfp:rfp@postgres:5432/rfp
+      REDIS_URL: redis://redis:6379
+      STORAGE_DIR: /data/storage
+    ports: ["8000:8000"]
+    volumes: [storage:/data/storage]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    command: ["npm", "run", "start:worker", "-w", "backend"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://rfp:rfp@postgres:5432/rfp
+      REDIS_URL: redis://redis:6379
+      STORAGE_DIR: /data/storage
+    volumes: [storage:/data/storage]
+    depends_on: [api]
+
+  slack:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    command: ["npm", "run", "start:slack", "-w", "backend"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://rfp:rfp@postgres:5432/rfp
+      REDIS_URL: redis://redis:6379
+    ports: ["3001:3001"]
+    depends_on: [api]
+    profiles: ["slack"]
+
+  web:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  storage:

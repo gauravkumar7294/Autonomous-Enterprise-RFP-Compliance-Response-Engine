@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-body), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-display: var(--font-display-face), var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-brand-50: #f0f4ff;
+  --color-brand-100: #e0e8ff;
+  --color-brand-200: #c3d2ff;
+  --color-brand-300: #9ab3ff;
+  --color-brand-400: #6e8dfb;
+  --color-brand-500: #4f6ef7;
+  --color-brand-600: #3b55e6;
+  --color-brand-700: #2f43c4;
+  --color-brand-800: #2a3a9c;
+  --color-brand-900: #27357b;
+  --color-brand-950: #1a2250;
+
+  /* Paper & ink: warm surfaces, near-black text, hairline rules. */
+  --color-paper: #faf7f2;
+  --color-paper-2: #f3eee6;
+  --color-ink: #14161f;
+  --color-ink-2: #2b2f3d;
+  --color-hairline: #e8e1d6;
+  /* Pastel tiles */
+  --color-mint: #ddf1e7;
+  --color-lilac: #ebe4fb;
+  --color-peach: #fce8d8;
+  --color-sky: #e2ecfb;
+
+  /* Status inks (reserved: good / warning / critical). */
+  --color-good: #059669;
+  --color-warn: #d97706;
+  --color-crit: #e11d48;
+
+  --shadow-card: 0 1px 0 0 rgb(20 22 31 / 0.02), 0 8px 24px -12px rgb(20 22 31 / 0.08);
+  --shadow-pop: 0 10px 30px -10px rgb(15 23 42 / 0.25), 0 4px 10px -4px rgb(15 23 42 / 0.1);
+
+  --animate-fade-in: fade-in 180ms ease-out both;
+  --animate-slide-in: slide-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes shimmer {
+  from { background-position: -400px 0; }
+  to { background-position: 400px 0; }
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-paper text-ink antialiased;
+  background-image:
+    radial-gradient(900px 420px at 85% -120px, rgb(252 232 216 / 0.9), transparent 70%),
+    radial-gradient(800px 420px at 40% -200px, rgb(235 228 251 / 0.8), transparent 70%);
+  background-repeat: no-repeat;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::selection {
+  @apply bg-brand-100 text-brand-900;
+}
+
+/* Quiet scrollbars for panes */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(203 213 225) transparent;
+}
+
+.skeleton {
+  background: linear-gradient(90deg, rgb(241 245 249) 0px, rgb(226 232 240) 120px, rgb(241 245 249) 240px);
+  background-size: 800px 100%;
+  @apply animate-shimmer rounded-md;
+}
+
+/* Hide native date icon spacing quirks in the KB table */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+
+/* Display headings: tight, confident grotesk. */
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+}
+/* Warm gradient accent for key phrases. */
+.text-glow {
+  background: linear-gradient(90deg, #f08a4b 0%, #e5486f 45%, #8b5cf6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+/* Soft peach → lilac wash used behind heroes. */
+.bg-wash {
+  background:
+    radial-gradient(60% 90% at 0% 100%, rgb(252 232 216 / 0.95), transparent 60%),
+    radial-gradient(55% 90% at 100% 0%, rgb(235 228 251 / 0.95), transparent 60%),
+    radial-gradient(40% 60% at 60% 100%, rgb(226 236 251 / 0.9), transparent 60%),
+    #fffdf9;
+}
+/* Faint paper grid */
+.bg-grid {
+  background-image: linear-gradient(rgb(20 22 31 / 0.045) 1px, transparent 1px), linear-gradient(90deg, rgb(20 22 31 / 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
+}

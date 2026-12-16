@@ -1,0 +1,28 @@
+{
+  "name": "rfp-compliance-engine",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Autonomous Enterprise RFP & Compliance Response Engine (TypeScript)",
+  "workspaces": [
+    "backend",
+    "frontend",
+    "evals"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev:api -w backend",
+    "dev:worker": "npm run dev:worker -w backend",
+    "dev:slack": "npm run dev:slack -w backend",
+    "dev:web": "npm run dev -w frontend",
+    "migrate": "npm run migrate -w backend",
+    "seed": "npm run seed -w backend",
+    "sample:rfp": "npm run sample:rfp -w backend",
+    "eval": "npm run eval -w evals",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w evals && npm run typecheck -w frontend",
+    "test": "npm run test -w backend",
+    "create-admin": "npm run create-admin -w backend --",
+    "seed:users": "npm run seed:users -w backend"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

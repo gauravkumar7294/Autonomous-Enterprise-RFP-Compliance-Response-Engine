@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.next/
+.env
+storage/
+evals/reports/*.json
+!evals/reports/.gitkeep
+*.log

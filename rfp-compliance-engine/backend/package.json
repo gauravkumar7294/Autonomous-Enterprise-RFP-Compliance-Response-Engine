@@ -1,0 +1,51 @@
+{
+  "name": "backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "scripts": {
+    "dev:api": "tsx watch src/main.ts",
+    "dev:worker": "tsx watch src/workers/worker.ts",
+    "dev:slack": "tsx watch src/services/slackApp.ts",
+    "start:api": "tsx src/main.ts",
+    "start:worker": "tsx src/workers/worker.ts",
+    "start:slack": "tsx src/services/slackApp.ts",
+    "migrate": "tsx src/db/migrate.ts",
+    "seed": "tsx src/scripts/seedKnowledge.ts",
+    "sample:rfp": "tsx src/scripts/makeSampleRfp.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "create-admin": "tsx src/scripts/createAdmin.ts",
+    "seed:users": "tsx src/scripts/seedUsers.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@fastify/cors": "^11.4.3",
+    "@fastify/multipart": "^10.1.10",
+    "@langchain/core": "^1.5.5",
+    "@langchain/langgraph": "^1.8.1",
+    "@slack/bolt": "^5.2.0",
+    "@slack/web-api": "^8.8.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "bullmq": "^6.7.15",
+    "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "jszip": "^3.10.2",
+    "openai": "^7.75.0",
+    "pg": "^8.23.1",
+    "unpdf": "^3.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
