@@ -1,0 +1,104 @@
+{{- $fullname := include "rfp.fullname" . }}
+{{- $components := list (dict "name" "api" "port" .Values.api.port "tg" .Values.targetGroups.api) (dict "name" "web" "port" .Values.web.port "tg" .Values.targetGroups.web) }}
+{{- if .Values.slack.enabled }}
+{{- $components = append $components (dict "name" "slack" "port" .Values.slack.port "tg" .Values.targetGroups.slack) }}
+{{- end }}
+{{- range $components }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-{{ .name }}
+  labels:
+    {{- include "rfp.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ .name }}
+spec:
+  type: ClusterIP
+  selector: {{- include "rfp.selectorLabels" (dict "ctx" $ "component" .name) | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .port }}, targetPort: http }
+{{- if .tg }}
+---
+# Registers this Service's pod IPs into the Terraform-managed ALB target group.
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: {{ $fullname }}-{{ .name }}
+  labels: {{- include "rfp.labels" $ | nindent 4 }}
+spec:
+  targetGroupARN: {{ .tg }}
+  targetType: ip
+  serviceRef:
+    name: {{ $fullname }}-{{ .name }}
+    port: {{ .port }}
+{{- end }}
+{{- end }}
+---
+# Worker has no inbound traffic; this Service only exposes /metrics for Prometheus.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-worker
+  labels:
+    {{- include "rfp.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  type: ClusterIP
+  selector: {{- include "rfp.selectorLabels" (dict "ctx" . "component" "worker") | nindent 4 }}
+  ports:
+    - { name: metrics, port: {{ .Values.worker.metricsPort }}, targetPort: metrics }
+{{- if .Values.networkPolicy.enabled }}
+---
+# Default deny: nothing reaches these pods unless a rule below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-default-deny-ingress
+  labels: {{- include "rfp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress]
+---
+# Load balancer -> api/web/slack (ALB nodes have VPC addresses).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-load-balancer
+  labels: {{- include "rfp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [api, web, slack] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: {{ .Values.networkPolicy.vpcCidr }} }
+      ports:
+        - { port: {{ .Values.api.port }}, protocol: TCP }
+        - { port: {{ .Values.web.port }}, protocol: TCP }
+        - { port: {{ .Values.slack.port }}, protocol: TCP }
+---
+# Prometheus (monitoring namespace) -> metrics endpoints.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-prometheus
+  labels: {{- include "rfp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+      ports:
+        - { port: {{ .Values.api.port }}, protocol: TCP }
+        - { port: {{ .Values.worker.metricsPort }}, protocol: TCP }
+{{- end }}

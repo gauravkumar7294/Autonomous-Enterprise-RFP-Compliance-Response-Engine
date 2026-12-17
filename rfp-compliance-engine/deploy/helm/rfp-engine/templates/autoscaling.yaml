@@ -1,0 +1,100 @@
+{{- $fullname := include "rfp.fullname" . }}
+{{- range $name := list "api" "web" }}
+{{- $c := index $.Values $name }}
+{{- if $c.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-{{ $name }}
+  labels: {{- include "rfp.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullname }}-{{ $name }}
+  minReplicas: {{ $c.autoscaling.minReplicas }}
+  maxReplicas: {{ $c.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $c.autoscaling.targetCPUUtilizationPercentage }}
+  behavior:
+    # Scale up fast on a traffic spike...
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+        - { type: Pods, value: 4, periodSeconds: 30 }
+    # ...scale down slowly so short dips don't cause churn.
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - { type: Percent, value: 25, periodSeconds: 60 }
+{{- end }}
+{{- end }}
+{{- if .Values.worker.keda.enabled }}
+---
+# Workers scale on queue depth: BullMQ keeps waiting jobs in the Redis list bull:<queue>:wait.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ $fullname }}-redis
+  labels: {{- include "rfp.labels" . | nindent 4 }}
+spec:
+  secretTargetRef:
+    - { parameter: address, name: {{ include "rfp.secretName" . }}, key: REDIS_ADDRESS }
+    - { parameter: password, name: {{ include "rfp.secretName" . }}, key: REDIS_PASSWORD }
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $fullname }}-worker
+  labels: {{- include "rfp.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ $fullname }}-worker
+  minReplicaCount: {{ .Values.worker.keda.minReplicas }}
+  maxReplicaCount: {{ .Values.worker.keda.maxReplicas }}
+  pollingInterval: {{ .Values.worker.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.worker.keda.cooldownPeriod }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - { type: Pods, value: 2, periodSeconds: 60 }
+  triggers:
+    - type: redis
+      metadata:
+        listName: bull:rfp-engine:wait
+        listLength: {{ .Values.worker.keda.listLength | quote }}
+        enableTLS: {{ .Values.worker.keda.redisTLS | default false | toString | quote }}
+      authenticationRef:
+        name: {{ $fullname }}-redis
+    # Also scale on CPU, for long-running jobs that are active but no longer waiting.
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+{{- end }}
+{{- if .Values.podDisruptionBudget.enabled }}
+{{- range $name := list "api" "web" "worker" }}
+---
+# Node drains and cluster-autoscaler scale-downs never take a component fully offline.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-{{ $name }}
+  labels: {{- include "rfp.labels" $ | nindent 4 }}
+spec:
+  maxUnavailable: {{ $.Values.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "rfp.selectorLabels" (dict "ctx" $ "component" $name) | nindent 6 }}
+{{- end }}
+{{- end }}

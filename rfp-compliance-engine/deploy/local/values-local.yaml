@@ -1,0 +1,47 @@
+# Overrides for running the chart on Docker Desktop Kubernetes (see deploy/local/README.md).
+# Same templates as staging/production; only the AWS-specific parts are switched off or pointed
+# at the local stand-ins in infra.yaml.
+image:
+  registry: docker.io/library   # images are loaded straight into the node by up.sh
+  tag: local
+  pullPolicy: Never
+
+publicUrl: http://localhost:8080
+
+env:
+  STORAGE_DRIVER: s3
+  S3_BUCKET: rfp-uploads
+  S3_ENDPOINT: http://s3.rfp-infra.svc.cluster.local:8333
+  WORKER_RATE_MAX: "600"
+
+# No AWS Secrets Manager locally: up.sh creates the rfp-secrets Secret directly.
+externalSecrets:
+  enabled: false
+
+# No ALB: TargetGroupBindings are skipped when the ARNs are empty (the default).
+
+api:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+  autoscaling: { minReplicas: 1, maxReplicas: 6, targetCPUUtilizationPercentage: 50 }
+  preStopSleepSeconds: 3
+
+web:
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+  autoscaling: { minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 50 }
+  preStopSleepSeconds: 3
+
+worker:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+  keda:
+    minReplicas: 1
+    maxReplicas: 5
+    listLength: "5"        # low, so a small burst of jobs visibly adds workers
+    pollingInterval: 5
+    cooldownPeriod: 60
+    redisTLS: false
+
+networkPolicy:
+  vpcCidr: 10.244.0.0/16   # pod network: lets the edge proxy reach api/web

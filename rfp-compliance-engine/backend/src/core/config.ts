@@ -5,6 +5,13 @@ import { z } from "zod";
 // Workspace scripts run with cwd=backend/, so load the repo-root .env explicitly.
 dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)), quiet: true });
 
+// Names set by Vercel Marketplace integrations: Upstash Redis (KV_URL), Neon (DATABASE_URL_UNPOOLED).
+// (Assigning undefined to process.env would store the string "undefined", hence the guards.)
+if (!process.env.REDIS_URL && process.env.KV_URL) process.env.REDIS_URL = process.env.KV_URL;
+if (!process.env.MIGRATION_DATABASE_URL && process.env.DATABASE_URL_UNPOOLED) {
+  process.env.MIGRATION_DATABASE_URL = process.env.DATABASE_URL_UNPOOLED;
+}
+
 /** Typed, validated environment — the TS equivalent of Pydantic BaseSettings. */
 const Env = z.object({
   DATABASE_URL: z.string().default("postgres://rfp:rfp@localhost:5432/rfp"),
@@ -15,6 +22,38 @@ const Env = z.object({
   STORAGE_DIR: z.string().default("./storage"),
 
   NODE_ENV: z.string().default("development"),
+
+  // --- Production runtime ---
+  // "local" stores files on disk (single machine only). "s3" is required when more than one
+  // API/worker pod runs, since every pod must read files that any other pod wrote.
+  // "blob" = Vercel Blob (private store; needs BLOB_READ_WRITE_TOKEN, set when the store is connected).
+  STORAGE_DRIVER: z.enum(["local", "s3", "blob"]).default("local"),
+  S3_BUCKET: z.string().default(""),
+  // Optional custom endpoint for S3-compatible stores (MinIO for local Kubernetes). Empty = AWS S3.
+  S3_ENDPOINT: z.string().default(""),
+  AWS_REGION: z.string().default("us-east-1"),
+  // Direct (non-pooled) Postgres URL for migrations, which need a session-level advisory lock.
+  // Empty = use DATABASE_URL.
+  MIGRATION_DATABASE_URL: z.string().default(""),
+  // Apply pending migrations when the API starts (serverless hosts with no init container).
+  MIGRATE_ON_START: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  // How background jobs run. "worker": a long-running BullMQ worker process (Docker/Kubernetes).
+  // "serverless": the API drains the queue itself after responding (Vercel, no always-on worker).
+  JOB_MODE: z.enum(["worker", "serverless"]).default(process.env.VERCEL ? "serverless" : "worker"),
+  // Serverless mode: how long one drain may process jobs. Keep it under the function's max duration
+  // (300 s on Vercel's free plan).
+  DRAIN_BUDGET_SECONDS: z.coerce.number().int().min(30).default(240),
+  // Postgres connections per process. Keep (pods x DB_POOL_MAX) under the database/RDS Proxy limit.
+  DB_POOL_MAX: z.coerce.number().int().min(1).default(10),
+  // Jobs processed in parallel by each worker pod.
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).default(5),
+  // BullMQ's limiter is GLOBAL across all worker pods: it caps total job starts per minute
+  // for the whole queue (protects the LLM provider's rate limit). Raise it with your LLM quota.
+  WORKER_RATE_MAX: z.coerce.number().int().min(1).default(60),
+  // Port for the worker's /metrics, /livez and /readyz endpoints.
+  WORKER_METRICS_PORT: z.coerce.number().default(9100),
+  // Seconds to finish in-flight requests/jobs after SIGTERM before exiting.
+  SHUTDOWN_GRACE_SECONDS: z.coerce.number().default(25),
 
   // --- Auth ---
   // Sign-in. "false" (current default): no login; every request acts as a built-in admin.
@@ -66,6 +105,10 @@ export type Config = typeof config;
 
 if (config.AUTH_ENABLED && config.NODE_ENV === "production" && (config.JWT_SECRET.startsWith("dev-only") || config.JWT_SECRET.length < 32)) {
   throw new Error("JWT_SECRET must be set to a random value of at least 32 characters in production");
+}
+
+if (config.STORAGE_DRIVER === "s3" && !config.S3_BUCKET) {
+  throw new Error("S3_BUCKET must be set when STORAGE_DRIVER=s3");
 }
 
 /** True when the selected chat provider has credentials (otherwise heuristic fallbacks are used). */

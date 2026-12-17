@@ -6,3 +6,10 @@ storage/
 evals/reports/*.json
 !evals/reports/.gitkeep
 *.log
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log

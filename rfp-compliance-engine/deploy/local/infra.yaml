@@ -1,0 +1,176 @@
+# Local stand-ins for the AWS managed services, for running the real Helm chart on Docker Desktop
+# Kubernetes. Each block names the AWS piece it replaces. Not for production use.
+#
+#   AWS (Terraform)                      Local (this file)
+#   RDS Postgres + pgvector          ->  postgres   (pgvector/pgvector:pg17)
+#   ElastiCache Redis (noeviction)   ->  redis      (redis:7-alpine, password, noeviction)
+#   S3 uploads bucket                ->  s3         (SeaweedFS, S3-compatible API) + bucket job
+#   CloudFront + WAF + ALB           ->  edge       (nginx: path routing, static-asset cache)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rfp-infra
+---
+# The app namespace enforces the same Pod Security level as production ("restricted").
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rfp
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: rfp-infra }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg17
+          env:
+            - { name: POSTGRES_USER, value: rfp }
+            - { name: POSTGRES_PASSWORD, value: rfp-local }
+            - { name: POSTGRES_DB, value: rfp }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe: { exec: { command: [pg_isready, -U, rfp] }, periodSeconds: 5 }
+          resources: { requests: { cpu: 100m, memory: 256Mi } }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+      volumes: [{ name: data, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: rfp-infra }
+spec: { selector: { app: postgres }, ports: [{ port: 5432 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis, namespace: rfp-infra }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # Same eviction policy as the ElastiCache parameter group: BullMQ must never lose keys.
+          args: [--requirepass, redis-local, --maxmemory, 256mb, --maxmemory-policy, noeviction]
+          ports: [{ containerPort: 6379 }]
+          readinessProbe: { exec: { command: [redis-cli, -a, redis-local, --no-auth-warning, ping] }, periodSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, namespace: rfp-infra }
+spec: { selector: { app: redis }, ports: [{ port: 6379 }] }
+---
+# S3-compatible object store (SeaweedFS). Requests must be signed with these credentials, like S3.
+apiVersion: v1
+kind: Secret
+metadata: { name: s3-config, namespace: rfp-infra }
+stringData:
+  s3.json: |
+    {"identities":[{"name":"rfp","credentials":[{"accessKey":"rfp-local","secretKey":"rfp-local-secret"}],
+      "actions":["Admin","Read","Write","List","Tagging"]}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: s3, namespace: rfp-infra }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: s3 } }
+  template:
+    metadata: { labels: { app: s3 } }
+    spec:
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:latest
+          args: [server, -dir=/data, -s3, -s3.port=8333, -s3.config=/etc/s3/s3.json, -master.volumeSizeLimitMB=100]
+          ports: [{ containerPort: 8333 }]
+          readinessProbe: { tcpSocket: { port: 8333 }, periodSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 128Mi } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /etc/s3 }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: config, secret: { secretName: s3-config } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: s3, namespace: rfp-infra }
+spec: { selector: { app: s3 }, ports: [{ port: 8333 }] }
+---
+# Create the uploads bucket (S3 CreateBucket, signed with SigV4).
+apiVersion: batch/v1
+kind: Job
+metadata: { name: s3-bucket, namespace: rfp-infra }
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: create-bucket
+          image: curlimages/curl:latest
+          args: [-sS, --fail-with-body, -X, PUT, --aws-sigv4, "aws:amz:us-east-1:s3", --user, "rfp-local:rfp-local-secret",
+                 "http://s3:8333/rfp-uploads"]
+---
+# Edge: plays the part of CloudFront (caches /_next/static/*) and the ALB (routes /api/* to the
+# api pods, everything else to the web pods). X-Cache-Status shows whether the "CDN" served it.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: edge, namespace: rfp-infra }
+data:
+  default.conf: |
+    proxy_cache_path /tmp/cache levels=1:2 keys_zone=static:10m max_size=200m inactive=1d use_temp_path=off;
+    upstream api { server rfp-api.rfp.svc.cluster.local:8000; keepalive 32; }
+    upstream web { server rfp-web.rfp.svc.cluster.local:3000; keepalive 32; }
+    server {
+      listen 8080;
+      client_max_body_size 50m;
+      proxy_http_version 1.1;
+      proxy_set_header Connection "";
+      proxy_set_header Host $host;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      location /_next/static/ {
+        proxy_cache static;
+        proxy_cache_valid 200 1d;
+        add_header X-Cache-Status $upstream_cache_status always;
+        proxy_pass http://web;
+      }
+      location /api/ { proxy_read_timeout 120s; proxy_pass http://api; }
+      location /     { proxy_pass http://web; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: edge, namespace: rfp-infra }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: edge } }
+  template:
+    metadata: { labels: { app: edge } }
+    spec:
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { tcpSocket: { port: 8080 }, periodSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 32Mi } }
+          volumeMounts: [{ name: conf, mountPath: /etc/nginx/conf.d }]
+      volumes: [{ name: conf, configMap: { name: edge } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge, namespace: rfp-infra }
+spec:
+  type: LoadBalancer
+  selector: { app: edge }
+  ports: [{ port: 8080, targetPort: 8080 }]
