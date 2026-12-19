@@ -1,0 +1,21 @@
+# Local (Docker Desktop) version of the kube-prometheus-stack values Terraform uses in AWS:
+# same selectors and dashboard sidecar, smaller resources, no persistent volumes.
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    scrapeInterval: 15s
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources: { requests: { cpu: 100m, memory: 400Mi }, limits: { memory: 1200Mi } }
+alertmanager:
+  alertmanagerSpec:
+    resources: { requests: { cpu: 10m, memory: 32Mi } }
+grafana:
+  adminPassword: admin
+  sidecar:
+    dashboards: { enabled: true, label: grafana_dashboard, labelValue: "1", searchNamespace: ALL }
+kubeEtcd: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeProxy: { enabled: false }

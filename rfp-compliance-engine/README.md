@@ -186,11 +186,24 @@ The eval compares **vector without the expiry filter**, vector, BM25, hybrid RRF
 
 All routes except `auth/setup-status`, `auth/setup`, `auth/login`, `auth/forgot-password` and `auth/reset-password` need `Authorization: Bearer <token>`.
 
+## Production deployment (AWS)
+
+The full production stack runs on AWS and is described in **[docs/PRODUCTION.md](docs/PRODUCTION.md)**: architecture, autoscaling, the capacity plan for ~10,000 users, cost, first-time setup and operations.
+
+| | |
+|---|---|
+| `infra/terraform/` | Terraform: VPC (3 AZs), EKS, RDS PostgreSQL + pgvector, ElastiCache Redis, S3, ALB, CloudFront CDN, WAF, Secrets Manager, cluster add-ons |
+| `deploy/helm/rfp-engine/` | Helm chart: api, worker, web, slack; HPA + KEDA autoscaling; PDBs; NetworkPolicies; Prometheus ServiceMonitor, alert rules and Grafana dashboard |
+| `.github/workflows/` (repository root) | CI (tests, image scan, Helm, Terraform, IaC scan), CD (build once → staging → approval → production), Terraform plan/apply |
+| `loadtest/` | k6 script to prove autoscaling before launch |
+
+Process endpoints: the API serves `/livez`, `/readyz` and `/metrics` on its port; the worker serves the same on `WORKER_METRICS_PORT` (9100). Set `STORAGE_DRIVER=s3` and `S3_BUCKET` whenever more than one API/worker instance runs.
+
 ## Production notes
 
 - **Idempotency**: state transitions are guarded `UPDATE … WHERE status=… RETURNING`, so BullMQ retries and concurrent workers can't double-draft a row or double-export a project.
 - **Audit trail**: parse, draft, review and export events go to `audit_log` with the chunk IDs used. That gives you "why did we say this?" for every cell.
-- **Storage**: `core/storage.ts` is local disk behind a two-function interface. Swap in S3 for deployment.
+- **Storage**: `core/storage.ts` stores files on local disk (`STORAGE_DRIVER=local`, development) or in S3 (`STORAGE_DRIVER=s3`, production) behind the same two-function interface.
 - **Auth**: built-in email/password + roles (see above). The server refuses to start in production with a missing or short `JWT_SECRET`. Not yet included: SSO/SAML, multi-tenant workspaces, billing. Add those before selling it as multi-customer SaaS; a single-tenant deployment per customer works today.
 - **LlamaParse**: the REST endpoints in `docIngestor.ts` follow LlamaCloud's parsing API. Check them against your account's current API version. Markdown and text-based PDFs work without it.
 - **Windows dev note**: if Windows Application Control blocks Next's native SWC binary, `@next/swc-wasm-nodejs` is installed as a fallback. Build with `NEXT_TEST_WASM_DIR=<repo>/node_modules/@next/swc-wasm-nodejs npx next build --webpack`. The Docker (Linux) build is unaffected.

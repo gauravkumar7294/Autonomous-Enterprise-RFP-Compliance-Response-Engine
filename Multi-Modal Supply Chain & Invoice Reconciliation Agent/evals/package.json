@@ -1,0 +1,22 @@
+{
+  "name": "evals",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "sample:docs": "node --import tsx src/generateSyntheticDocs.ts",
+    "eval": "node --import tsx src/runExtractionEval.ts",
+    "typecheck": "node ../node_modules/typescript/bin/tsc --noEmit",
+    "test": "node --import tsx src/runExtractionEval.ts --extractor=oracle --quiet"
+  },
+  "dependencies": {
+    "backend": "*",
+    "mupdf": "^1.28.6",
+    "pdf-lib": "^1.17.1",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,100 @@
+{{- $fullname := include "rfp.fullname" . }}
+{{- $ns := .Release.Namespace }}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "rfp.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
+  endpoints:
+    # api serves /metrics on its http port; worker on its metrics port.
+    - { port: http, path: /metrics, interval: {{ .Values.monitoring.serviceMonitor.interval }} }
+    - { port: metrics, path: /metrics, interval: {{ .Values.monitoring.serviceMonitor.interval }} }
+{{- end }}
+{{- if .Values.monitoring.prometheusRule.enabled }}
+{{- $a := .Values.monitoring.alerts }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "rfp.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: rfp-engine.recording
+      rules:
+        - record: rfp:http_requests:rate5m
+          expr: sum by (route, status_code) (rate(rfp_http_request_duration_seconds_count{namespace="{{ $ns }}"}[5m]))
+        - record: rfp:http_latency_p95:5m
+          expr: histogram_quantile(0.95, sum by (le) (rate(rfp_http_request_duration_seconds_bucket{namespace="{{ $ns }}"}[5m])))
+    - name: rfp-engine.alerts
+      rules:
+        - alert: RfpApiDown
+          expr: sum(up{namespace="{{ $ns }}", service="{{ $fullname }}-api"}) == 0
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: No API pod is being scraped successfully.
+            description: Every api target in {{ $ns }} is down. Check the deployment, readiness probes and the database.
+        - alert: RfpApiHighErrorRate
+          expr: |
+            sum(rate(rfp_http_request_duration_seconds_count{namespace="{{ $ns }}", status_code=~"5.."}[5m]))
+              / clamp_min(sum(rate(rfp_http_request_duration_seconds_count{namespace="{{ $ns }}"}[5m])), 1e-9)
+              * 100 > {{ $a.errorRatePercent }}
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: API 5xx error rate is above {{ $a.errorRatePercent }}%.
+            description: '{{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of API requests fail with 5xx.'
+        - alert: RfpApiHighLatency
+          expr: rfp:http_latency_p95:5m > {{ $a.p95LatencySeconds }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: API p95 latency is above {{ $a.p95LatencySeconds }}s.
+            description: 'p95 latency is {{ "{{" }} $value | printf "%.2f" {{ "}}" }}s. Check DB load, pod CPU and whether the HPA is at max.'
+        - alert: RfpQueueBacklog
+          expr: max(rfp_queue_jobs{namespace="{{ $ns }}", state="wait"}) > {{ $a.queueBacklog }}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: More than {{ $a.queueBacklog }} jobs have been waiting for 15 minutes.
+            description: Workers are not keeping up. Check whether workers are at max replicas, or the global WORKER_RATE_MAX / LLM rate limit is the bottleneck.
+        - alert: RfpJobFailureRate
+          expr: |
+            sum(rate(rfp_worker_jobs_total{namespace="{{ $ns }}", status="failed"}[15m]))
+              / clamp_min(sum(rate(rfp_worker_jobs_total{namespace="{{ $ns }}"}[15m])), 1e-9) > 0.1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: More than 10% of background jobs are failing.
+            description: Check worker logs; usual causes are LLM provider errors, rate limits or expired API keys.
+        - alert: RfpAutoscalerAtMax
+          expr: |
+            kube_horizontalpodautoscaler_status_current_replicas{namespace="{{ $ns }}"}
+              >= kube_horizontalpodautoscaler_spec_max_replicas{namespace="{{ $ns }}"}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ "{{" }} $labels.horizontalpodautoscaler {{ "}}" }} has been at its maximum replicas for 15 minutes.'
+            description: Raise maxReplicas (and check node capacity), or traffic will start to queue.
+{{- end }}
+{{- if .Values.monitoring.grafanaDashboard.enabled }}
+---
+# Picked up by the Grafana sidecar of kube-prometheus-stack (label grafana_dashboard=1).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-dashboard
+  labels:
+    {{- include "rfp.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  rfp-engine.json: |-
+{{ .Files.Get "files/grafana-dashboard.json" | replace "__NAMESPACE__" $ns | indent 4 }}
+{{- end }}

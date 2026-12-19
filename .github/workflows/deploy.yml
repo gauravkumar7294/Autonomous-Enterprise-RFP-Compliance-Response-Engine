@@ -1,0 +1,97 @@
+# Reusable deploy job: one environment, one already-built image tag.
+# Called by cd.yml for staging, then (after approval) production.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      image_tag: { type: string, required: true }
+
+permissions:
+  id-token: write   # GitHub OIDC -> AWS role (no stored AWS keys)
+  contents: read
+
+defaults:
+  run:
+    working-directory: rfp-compliance-engine
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ steps.infra.outputs.public_url }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/rfp-engine-github-deploy-${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: azure/setup-helm@v5
+
+      - name: Load infrastructure values published by Terraform
+        id: infra
+        run: |
+          aws ssm get-parameter --name "/rfp-engine/$ENVIRONMENT/helm-values" \
+            --query Parameter.Value --output text > /tmp/infra-values.yaml
+          {
+            echo "public_url=$(yq '.publicUrl' /tmp/infra-values.yaml)"
+            echo "cluster=$(yq '.deploy.clusterName' /tmp/infra-values.yaml)"
+            echo "namespace=$(yq '.deploy.namespace' /tmp/infra-values.yaml)"
+            echo "static_bucket=$(yq '.deploy.staticBucket' /tmp/infra-values.yaml)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish this release's static assets to the CDN bucket
+        # Additive (no --delete): pages from the previous release, still served during the
+        # rolling update, keep finding their own hashed JS/CSS.
+        run: |
+          image="$ECR_REGISTRY/rfp-engine-frontend:$IMAGE_TAG"
+          docker pull --quiet "$image"
+          cid=$(docker create "$image")
+          docker cp "$cid:/app/frontend/.next/static" /tmp/static
+          docker rm "$cid"
+          aws s3 sync /tmp/static "s3://${{ steps.infra.outputs.static_bucket }}/_next/static" \
+            --cache-control "public, max-age=31536000, immutable" --only-show-errors
+
+      - name: "Helm upgrade (atomic: rolls back automatically on failure)"
+        run: |
+          aws eks update-kubeconfig --name "${{ steps.infra.outputs.cluster }}" --region "${{ vars.AWS_REGION }}"
+          helm upgrade --install rfp deploy/helm/rfp-engine \
+            --namespace "${{ steps.infra.outputs.namespace }}" \
+            -f "deploy/helm/rfp-engine/values-$ENVIRONMENT.yaml" \
+            -f /tmp/infra-values.yaml \
+            --set image.registry="$ECR_REGISTRY" \
+            --set image.tag="$IMAGE_TAG" \
+            --atomic --wait --timeout 15m --history-max 10
+
+      - name: Smoke test through the CDN
+        run: |
+          url="${{ steps.infra.outputs.public_url }}"
+          for i in $(seq 1 24); do
+            web=$(curl -s -o /dev/null -w '%{http_code}' "$url/")
+            # Unauthenticated API call: 401 proves CDN -> ALB -> api routing works.
+            # 403 would mean the ALB rejected it (origin header) and 5xx a broken API.
+            api=$(curl -s -o /dev/null -w '%{http_code}' "$url/api/v1/rfps")
+            echo "attempt $i: web=$web api=$api"
+            if [ "$web" = "200" ] && { [ "$api" = "401" ] || [ "$api" = "200" ]; }; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Smoke test failed for $url"
+          exit 1
+
+      - name: Show rollout state on failure
+        if: failure()
+        run: |
+          kubectl -n "${{ steps.infra.outputs.namespace }}" get pods -o wide || true
+          kubectl -n "${{ steps.infra.outputs.namespace }}" get events --sort-by=.lastTimestamp | tail -40 || true
+          helm -n "${{ steps.infra.outputs.namespace }}" history rfp || true

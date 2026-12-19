@@ -18,7 +18,7 @@ services:
 
   api:
     build: { context: ., dockerfile: backend/Dockerfile }
-    command: ["npm", "run", "start:api", "-w", "backend"]
+    command: ["node", "--import", "tsx", "src/main.ts"]
     env_file: .env
     environment:
       DATABASE_URL: postgres://rfp:rfp@postgres:5432/rfp
@@ -32,7 +32,7 @@ services:
 
   worker:
     build: { context: ., dockerfile: backend/Dockerfile }
-    command: ["npm", "run", "start:worker", "-w", "backend"]
+    command: ["node", "--import", "tsx", "src/workers/worker.ts"]
     env_file: .env
     environment:
       DATABASE_URL: postgres://rfp:rfp@postgres:5432/rfp
@@ -43,7 +43,7 @@ services:
 
   slack:
     build: { context: ., dockerfile: backend/Dockerfile }
-    command: ["npm", "run", "start:slack", "-w", "backend"]
+    command: ["node", "--import", "tsx", "src/services/slackApp.ts"]
     env_file: .env
     environment:
       DATABASE_URL: postgres://rfp:rfp@postgres:5432/rfp
@@ -53,9 +53,11 @@ services:
     profiles: ["slack"]
 
   web:
-    build: { context: ., dockerfile: frontend/Dockerfile }
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      # Local compose has no load balancer in front, so the browser calls the API port directly.
+      args: { NEXT_PUBLIC_API_URL: "http://localhost:8000" }
     ports: ["3000:3000"]
     depends_on: [api]
 

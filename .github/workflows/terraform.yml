@@ -1,0 +1,94 @@
+# Infrastructure delivery. Plans run automatically on main; applies need the GitHub environment
+# (production requires reviewer approval). Staging is always applied before production.
+name: Terraform
+
+on:
+  push:
+    branches: [main]
+    paths: ["rfp-compliance-engine/infra/terraform/**", ".github/workflows/terraform.yml"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TF_VAR_alertmanager_slack_webhook_url: ${{ secrets.ALERTMANAGER_SLACK_WEBHOOK_URL }}
+
+jobs:
+  plan:
+    name: Plan (${{ matrix.environment }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [staging, production]
+    defaults:
+      run:
+        working-directory: rfp-compliance-engine/infra/terraform/envs/${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      # No GitHub environment here: the Terraform role also trusts main-branch jobs, for read/plan.
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/rfp-engine-github-terraform-${{ matrix.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      - name: Plan
+        run: |
+          terraform plan -no-color -lock-timeout=10m -out=tfplan | tee plan.txt
+          {
+            echo "## Terraform plan: ${{ matrix.environment }}"
+            echo '```'
+            grep -E "^(Plan:|No changes|  # )" plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply-staging:
+    name: Apply (staging)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: staging
+    defaults:
+      run:
+        working-directory: rfp-compliance-engine/infra/terraform/envs/staging
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/rfp-engine-github-terraform-staging
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 3600
+      - run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      # Re-planned here (plan files contain secrets, so they are not passed between jobs).
+      - run: terraform apply -auto-approve -lock-timeout=10m
+
+  apply-production:
+    name: Apply (production)
+    needs: apply-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: production # required reviewers: compare with the plan job's output before approving
+    defaults:
+      run:
+        working-directory: rfp-compliance-engine/infra/terraform/envs/production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/rfp-engine-github-terraform-production
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 3600
+      - run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      - run: terraform apply -auto-approve -lock-timeout=10m

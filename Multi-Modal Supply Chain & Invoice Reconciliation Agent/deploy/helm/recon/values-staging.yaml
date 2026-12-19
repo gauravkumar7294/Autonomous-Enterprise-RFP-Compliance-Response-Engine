@@ -1,0 +1,17 @@
+# Staging: same shape as production, smaller and cheaper. Every change deploys here first.
+env:
+  LOG_LEVEL: debug
+  DB_POOL_MAX: "5"
+  DB_READ_POOL_MAX: "5"
+
+api:
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 65 }
+web:
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, targetCPUUtilizationPercentage: 65 }
+worker:
+  keda: { enabled: true, minReplicas: 1, maxReplicas: 3, targetQueueSize: 10, activationTargetQueueSize: 0, cpuUtilization: 70, pollingInterval: 15, cooldownPeriod: 300 }
+
+monitoring:
+  alerts:
+    errorRatePercent: 10
+    p95LatencySeconds: 3

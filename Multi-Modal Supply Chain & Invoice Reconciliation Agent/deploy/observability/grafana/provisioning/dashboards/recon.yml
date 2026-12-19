@@ -1,0 +1,8 @@
+apiVersion: 1
+providers:
+  - name: recon
+    folder: Clearmatch
+    type: file
+    disableDeletion: true
+    options:
+      path: /var/lib/grafana/dashboards

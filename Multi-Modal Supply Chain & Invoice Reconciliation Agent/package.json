@@ -1,0 +1,31 @@
+{
+  "name": "supply-chain-reconciler",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Multi-Modal Supply Chain & Invoice Reconciliation Agent (TypeScript)",
+  "workspaces": [
+    "backend",
+    "evals",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev:api -w backend",
+    "dev:worker": "npm run dev:worker -w backend",
+    "dev:web": "npm run dev -w frontend",
+    "migrate": "npm run migrate -w backend",
+    "seed:erp": "npm run seed:erp -w backend",
+    "sample:docs": "npm run sample:docs -w evals",
+    "eval": "npm run eval -w evals",
+    "test": "npm run test -w backend && npm run test -w evals",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w evals && npm run typecheck -w frontend"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "allowScripts": {
+    "@swc/core@1.16.31": true,
+    "esbuild@0.28.2": true,
+    "protobufjs@7.6.6": true,
+    "protobufjs@8.8.1": true
+  }
+}
