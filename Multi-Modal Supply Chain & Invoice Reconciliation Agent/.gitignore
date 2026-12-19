@@ -1,0 +1,12 @@
+node_modules/
+.next/
+*.tsbuildinfo
+.env
+.env.local
+storage/
+evals/results/
+coverage/
+.terraform/
+*.tfplan
+tfplan
+plan.txt

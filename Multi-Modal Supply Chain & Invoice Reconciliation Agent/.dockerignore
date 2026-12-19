@@ -1,0 +1,10 @@
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+.env
+.env.*
+!.env.example
+evals/results
+evals/synthetic_docs
+storage
+.git

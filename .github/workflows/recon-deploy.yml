@@ -1,0 +1,100 @@
+# Reusable deploy job for the invoice reconciliation app: one environment, one already-built image tag.
+# Called by recon-cd.yml for staging, then (after approval) production.
+name: Recon Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      image_tag: { type: string, required: true }
+
+permissions:
+  id-token: write   # GitHub OIDC -> AWS role (no stored AWS keys)
+  contents: read
+
+defaults:
+  run:
+    working-directory: "Multi-Modal Supply Chain & Invoice Reconciliation Agent"
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: recon-${{ inputs.environment }}
+      url: ${{ steps.infra.outputs.public_url }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+      CHART: deploy/helm/recon
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/recon-github-deploy-${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: azure/setup-helm@v5
+
+      - name: Load infrastructure values published by Terraform
+        id: infra
+        run: |
+          aws ssm get-parameter --name "/recon/$ENVIRONMENT/helm-values" \
+            --query Parameter.Value --output text > /tmp/infra-values.yaml
+          {
+            echo "public_url=$(yq '.publicUrl' /tmp/infra-values.yaml)"
+            echo "cluster=$(yq '.deploy.clusterName' /tmp/infra-values.yaml)"
+            echo "namespace=$(yq '.deploy.namespace' /tmp/infra-values.yaml)"
+            echo "static_bucket=$(yq '.deploy.staticBucket' /tmp/infra-values.yaml)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish this release's static assets to the CDN bucket
+        # Additive (no --delete): pages from the previous release, still served during the
+        # rolling update, keep finding their own hashed JS/CSS. HTML is never cached at the edge
+        # (default behavior uses CachingDisabled), so no invalidation is needed.
+        run: |
+          image="$ECR_REGISTRY/recon-frontend:$IMAGE_TAG"
+          docker pull --quiet "$image"
+          cid=$(docker create "$image")
+          docker cp "$cid:/app/frontend/.next/static" /tmp/static
+          docker rm "$cid"
+          aws s3 sync /tmp/static "s3://${{ steps.infra.outputs.static_bucket }}/_next/static" \
+            --cache-control "public, max-age=31536000, immutable" --only-show-errors
+
+      - name: "Helm upgrade (atomic: rolls back automatically on failure)"
+        # Release name "recon": Terraform's in-cluster ERP_BASE_URL points at the Service recon-api.
+        run: |
+          aws eks update-kubeconfig --name "${{ steps.infra.outputs.cluster }}" --region "${{ vars.AWS_REGION }}"
+          helm upgrade --install recon "$CHART" \
+            --namespace "${{ steps.infra.outputs.namespace }}" \
+            -f "$CHART/values-$ENVIRONMENT.yaml" \
+            -f /tmp/infra-values.yaml \
+            --set image.registry="$ECR_REGISTRY" \
+            --set image.tag="$IMAGE_TAG" \
+            --atomic --wait --timeout 15m --history-max 10
+
+      - name: Smoke test through the CDN
+        run: |
+          url="${{ steps.infra.outputs.public_url }}"
+          for i in $(seq 1 24); do
+            web=$(curl -s -o /dev/null -w '%{http_code}' "$url/")
+            # Read-only API call through CloudFront -> ALB -> api pods (and the Aurora reader).
+            api=$(curl -s -o /dev/null -w '%{http_code}' "$url/api/v1/reconciliations/stats")
+            copilot=$(curl -s -o /dev/null -w '%{http_code}' "$url/api/v1/agent/status")
+            echo "attempt $i: web=$web api=$api copilot=$copilot"
+            if [ "$web" = "200" ] && [ "$api" = "200" ] && [ "$copilot" = "200" ]; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Smoke test failed for $url"
+          exit 1
+
+      - name: Show rollout state on failure
+        if: failure()
+        run: |
+          kubectl -n "${{ steps.infra.outputs.namespace }}" get pods -o wide || true
+          kubectl -n "${{ steps.infra.outputs.namespace }}" get events --sort-by=.lastTimestamp | tail -40 || true
+          helm -n "${{ steps.infra.outputs.namespace }}" history recon || true

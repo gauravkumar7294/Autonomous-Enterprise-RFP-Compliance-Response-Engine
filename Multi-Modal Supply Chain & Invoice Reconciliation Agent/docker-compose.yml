@@ -1,0 +1,149 @@
+# Local stack: Postgres, a Temporal dev server (with its Web UI), the API (+ mock ERP), the Temporal
+# worker and the Next.js dashboard.
+#   cp .env.example .env        # add ANTHROPIC_API_KEY for the vision extractor
+#   docker compose up -d --build
+#   (ports in use? POSTGRES_PORT=5433 API_PORT=8010 WEB_PORT=3010 docker compose up -d --build)
+#   docker compose run --rm seed            # migrations + ERP fixtures (30 POs, vendors, paid history)
+#   docker compose --profile test run --rm test       # unit tests
+#   docker compose --profile test run --rm workflow-test  # Temporal workflow tests (time-skipping)
+#   docker compose --profile test run --rm eval       # 30-case eval (extractor from .env)
+#   docker compose --profile observability up -d      # Prometheus :9090 + Grafana :3001 (admin/admin)
+name: recon
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgres://recon:recon@postgres:5432/recon
+  TEMPORAL_ADDRESS: temporal:7233
+  STORAGE_DRIVER: local
+  STORAGE_DIR: /data/storage
+  ERP_BASE_URL: http://api:8000/erp/v1
+  WEB_PUBLIC_URL: http://localhost:${WEB_PORT:-3000}
+  # Local stack only: production must set a random WEBHOOK_TOKEN (the API refuses "dev-" tokens).
+  WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:-compose-local-webhook-token}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: recon
+      POSTGRES_PASSWORD: recon
+      POSTGRES_DB: recon
+    ports: ["${POSTGRES_PORT:-5432}:5432"]   # POSTGRES_PORT=5433 if 5432 is taken
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recon"]
+      interval: 3s
+      retries: 20
+
+  # Single-binary Temporal dev server (SQLite-backed, persisted to a volume). Web UI on :8233.
+  # Production uses Temporal Cloud or a self-hosted cluster: only TEMPORAL_ADDRESS changes.
+  temporal:
+    image: temporalio/temporal:latest
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db"]
+    ports: ["7233:7233", "8233:8233"]
+    volumes: [temporaldata:/data]
+    user: root
+
+  migrate:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    command: ["node", "--import", "tsx", "src/db/migrate.ts"]
+    env_file: [{ path: .env, required: false }]
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    env_file: [{ path: .env, required: false }]
+    environment: *backend-env
+    ports: ["${API_PORT:-8000}:8000"]
+    volumes: [storage:/data/storage]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      temporal: { condition: service_started }
+
+  worker:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    command: ["node", "--import", "tsx", "src/workflows/worker.ts"]
+    env_file: [{ path: .env, required: false }]
+    environment: *backend-env
+    volumes: [storage:/data/storage]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      temporal: { condition: service_started }
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      # No load balancer locally: the browser calls the API port directly.
+      args: { NEXT_PUBLIC_API_URL: "http://localhost:${API_PORT:-8000}" }
+    ports: ["${WEB_PORT:-3000}:3000"]
+    depends_on: [api]
+
+  seed:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    command: ["node", "--import", "tsx", "src/scripts/seedErp.ts"]
+    env_file: [{ path: .env, required: false }]
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    profiles: ["tools"]
+
+  # ---------------------------------------------------------------- tests (Linux: native addons)
+  test:
+    build: { context: ., dockerfile: backend/Dockerfile, target: dev }
+    command: ["node", "../node_modules/vitest/vitest.mjs", "run"]
+    profiles: ["test"]
+
+  workflow-test:
+    build: { context: ., dockerfile: backend/Dockerfile, target: dev }
+    command: ["node", "../node_modules/vitest/vitest.mjs", "run", "--config", "vitest.workflows.config.ts"]
+    profiles: ["test"]
+
+  eval:
+    build: { context: ., dockerfile: backend/Dockerfile, target: dev }
+    working_dir: /app/evals
+    command: ["sh", "-c", "node --import tsx src/generateSyntheticDocs.ts && node --import tsx src/runExtractionEval.ts $${EVAL_ARGS:-}"]
+    env_file: [{ path: .env, required: false }]
+    environment:
+      EVAL_ARGS: ${EVAL_ARGS:-}
+    profiles: ["test"]
+
+  # ---------------------------------------------------------------- observability (same dashboard as Kubernetes)
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes: ["./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    profiles: ["observability"]
+
+  # Renders the chart's dashboard for local use (the chart substitutes the namespace at install time).
+  grafana-dashboards:
+    image: busybox:1.37
+    command: ["sh", "-c", "sed 's/__NAMESPACE__/local/g' /src/grafana-dashboard.json > /out/recon.json"]
+    volumes:
+      - ./deploy/helm/recon/files:/src:ro
+      - grafanadashboards:/out
+    profiles: ["observability"]
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafanadashboards:/var/lib/grafana/dashboards:ro
+    ports: ["${GRAFANA_PORT:-3001}:3000"]
+    depends_on:
+      prometheus: { condition: service_started }
+      grafana-dashboards: { condition: service_completed_successfully }
+    profiles: ["observability"]
+
+volumes:
+  pgdata:
+  temporaldata:
+  storage:
+  grafanadashboards:

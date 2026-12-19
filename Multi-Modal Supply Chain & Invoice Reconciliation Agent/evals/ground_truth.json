@@ -1,0 +1,2462 @@
+{
+  "generated": "deterministic",
+  "cases": [
+    {
+      "id": "case-01",
+      "title": "Clean born-digital invoice and e-POD",
+      "po_number": "PO-2026-0001",
+      "files": {
+        "invoice": "synthetic_docs/case-01/invoice.pdf",
+        "bol": "synthetic_docs/case-01/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "INV-10001",
+        "po_number": "PO-2026-0001",
+        "vendor_name": "Acme Industrial Supply, Inc.",
+        "vendor_id": "V-1001",
+        "invoice_date": "2026-03-01",
+        "currency": "USD",
+        "subtotal": "5132.50",
+        "tax_amount": "423.43",
+        "freight_charges": "35.00",
+        "invoice_total": "5590.93",
+        "line_items": [
+          {
+            "sku": "SKU-1104",
+            "description": "Industrial caster 5in swivel",
+            "billed_qty": "200",
+            "printed_qty": null,
+            "unit_price": "16.75",
+            "line_amount": "3350.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-1101",
+            "description": "Steel shelving bracket, 12in",
+            "billed_qty": "50",
+            "printed_qty": null,
+            "unit_price": "4.85",
+            "line_amount": "242.50",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-1102",
+            "description": "Heavy-duty pallet jack wheel",
+            "billed_qty": "40",
+            "printed_qty": null,
+            "unit_price": "38.50",
+            "line_amount": "1540.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880001",
+        "po_number": "PO-2026-0001",
+        "shipper_name": "Acme Industrial Supply, Inc.",
+        "carrier": "Crossroads Freight Lines",
+        "line_items": [
+          {
+            "sku": "SKU-1104",
+            "description": "Industrial caster 5in swivel",
+            "shipped_qty": "200",
+            "received_qty": "200",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-1101",
+            "description": "Steel shelving bracket, 12in",
+            "shipped_qty": "50",
+            "received_qty": "50",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-1102",
+            "description": "Heavy-duty pallet jack wheel",
+            "shipped_qty": "40",
+            "received_qty": "40",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-02",
+      "title": "Clean invoice, freight within allowance",
+      "po_number": "PO-2026-0002",
+      "files": {
+        "invoice": "synthetic_docs/case-02/invoice.pdf",
+        "bol": "synthetic_docs/case-02/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "NP-220871",
+        "po_number": "PO-2026-0002",
+        "vendor_name": "Northwind Packaging LLC",
+        "vendor_id": "V-1002",
+        "invoice_date": "2026-03-02",
+        "currency": "USD",
+        "subtotal": "6530.10",
+        "tax_amount": "538.73",
+        "freight_charges": "48.00",
+        "invoice_total": "7116.83",
+        "line_items": [
+          {
+            "sku": "SKU-2203",
+            "description": "Kraft packing paper roll 36in",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "42.00",
+            "line_amount": "1050.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2204",
+            "description": "Poly strapping 1/2in x 7200ft",
+            "billed_qty": "24",
+            "printed_qty": null,
+            "unit_price": "56.80",
+            "line_amount": "1363.20",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2201",
+            "description": "Corrugated box 18x18x24 (bundle/25)",
+            "billed_qty": "12",
+            "printed_qty": null,
+            "unit_price": "31.20",
+            "line_amount": "374.40",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2202",
+            "description": "Stretch wrap film 18in x 1500ft",
+            "billed_qty": "150",
+            "printed_qty": null,
+            "unit_price": "24.95",
+            "line_amount": "3742.50",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880002",
+        "po_number": "PO-2026-0002",
+        "shipper_name": "Northwind Packaging LLC",
+        "carrier": "BlueRiver LTL",
+        "line_items": [
+          {
+            "sku": "SKU-2203",
+            "description": "Kraft packing paper roll 36in",
+            "shipped_qty": "25",
+            "received_qty": "25",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2204",
+            "description": "Poly strapping 1/2in x 7200ft",
+            "shipped_qty": "24",
+            "received_qty": "24",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2201",
+            "description": "Corrugated box 18x18x24 (bundle/25)",
+            "shipped_qty": "12",
+            "received_qty": "12",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2202",
+            "description": "Stretch wrap film 18in x 1500ft",
+            "shipped_qty": "150",
+            "received_qty": "150",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-03",
+      "title": "Two-page invoice (line items continue on page 2)",
+      "po_number": "PO-2026-0003",
+      "files": {
+        "invoice": "synthetic_docs/case-03/invoice.pdf",
+        "bol": "synthetic_docs/case-03/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "BF-3003",
+        "po_number": "PO-2026-0003",
+        "vendor_name": "Bluewater Fasteners Co.",
+        "vendor_id": "V-1003",
+        "invoice_date": "2026-03-03",
+        "currency": "USD",
+        "subtotal": "846.00",
+        "tax_amount": "69.80",
+        "freight_charges": "35.00",
+        "invoice_total": "950.80",
+        "line_items": [
+          {
+            "sku": "SKU-3302",
+            "description": "Nylon lock nut M10 (box/100)",
+            "billed_qty": "40",
+            "printed_qty": null,
+            "unit_price": "9.45",
+            "line_amount": "378.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-3303",
+            "description": "Flat washer M10 (box/250)",
+            "billed_qty": "60",
+            "printed_qty": null,
+            "unit_price": "7.80",
+            "line_amount": "468.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880003",
+        "po_number": "PO-2026-0003",
+        "shipper_name": "Bluewater Fasteners Co.",
+        "carrier": "Keystone Carriers",
+        "line_items": [
+          {
+            "sku": "SKU-3302",
+            "description": "Nylon lock nut M10 (box/100)",
+            "shipped_qty": "40",
+            "received_qty": "40",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-3303",
+            "description": "Flat washer M10 (box/250)",
+            "shipped_qty": "60",
+            "received_qty": "60",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-04",
+      "title": "No vendor id printed: vendor matched by name",
+      "po_number": "PO-2026-0004",
+      "files": {
+        "invoice": "synthetic_docs/case-04/invoice.pdf",
+        "bol": "synthetic_docs/case-04/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "SED-40417",
+        "po_number": "PO-2026-0004",
+        "vendor_name": "Summit Electrical Distributors",
+        "vendor_id": null,
+        "invoice_date": "2026-03-04",
+        "currency": "USD",
+        "subtotal": "10947.00",
+        "tax_amount": "903.13",
+        "freight_charges": "35.00",
+        "invoice_total": "11885.13",
+        "line_items": [
+          {
+            "sku": "SKU-4401",
+            "description": "LED high-bay fixture 150W",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "129.00",
+            "line_amount": "3225.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-4402",
+            "description": "12/3 SJOOW cord (250ft)",
+            "billed_qty": "36",
+            "printed_qty": null,
+            "unit_price": "214.50",
+            "line_amount": "7722.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880004",
+        "po_number": "PO-2026-0004",
+        "shipper_name": "Summit Electrical Distributors",
+        "carrier": "Atlas Regional Express",
+        "line_items": [
+          {
+            "sku": "SKU-4401",
+            "description": "LED high-bay fixture 150W",
+            "shipped_qty": "25",
+            "received_qty": "25",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-4402",
+            "description": "12/3 SJOOW cord (250ft)",
+            "shipped_qty": "36",
+            "received_qty": "36",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-05",
+      "title": "No freight charged",
+      "po_number": "PO-2026-0005",
+      "files": {
+        "invoice": "synthetic_docs/case-05/invoice.pdf",
+        "bol": "synthetic_docs/case-05/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "RL-5005",
+        "po_number": "PO-2026-0005",
+        "vendor_name": "Redline Logistics Parts Ltd",
+        "vendor_id": "V-1005",
+        "invoice_date": "2026-03-05",
+        "currency": "USD",
+        "subtotal": "7923.00",
+        "tax_amount": "653.65",
+        "freight_charges": "0.00",
+        "invoice_total": "8576.65",
+        "line_items": [
+          {
+            "sku": "SKU-5502",
+            "description": "Dock leveler hydraulic seal kit",
+            "billed_qty": "60",
+            "printed_qty": null,
+            "unit_price": "88.40",
+            "line_amount": "5304.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-5503",
+            "description": "Conveyor roller 1.9in x 24in",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "12.60",
+            "line_amount": "315.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-5501",
+            "description": "Forklift brake pad set",
+            "billed_qty": "36",
+            "printed_qty": null,
+            "unit_price": "64.00",
+            "line_amount": "2304.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880005",
+        "po_number": "PO-2026-0005",
+        "shipper_name": "Redline Logistics Parts Ltd",
+        "carrier": "Crossroads Freight Lines",
+        "line_items": [
+          {
+            "sku": "SKU-5502",
+            "description": "Dock leveler hydraulic seal kit",
+            "shipped_qty": "60",
+            "received_qty": "60",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-5503",
+            "description": "Conveyor roller 1.9in x 24in",
+            "shipped_qty": "25",
+            "received_qty": "25",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-5501",
+            "description": "Forklift brake pad set",
+            "shipped_qty": "36",
+            "received_qty": "36",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-06",
+      "title": "Skewed scanned invoice, digital BOL",
+      "po_number": "PO-2026-0006",
+      "files": {
+        "invoice": "synthetic_docs/case-06/invoice.pdf",
+        "bol": "synthetic_docs/case-06/bol.pdf"
+      },
+      "scanned": {
+        "invoice": true,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "PSP-66012",
+        "po_number": "PO-2026-0006",
+        "vendor_name": "Pioneer Safety Products",
+        "vendor_id": "V-1006",
+        "invoice_date": "2026-03-06",
+        "currency": "USD",
+        "subtotal": "1390.50",
+        "tax_amount": "114.72",
+        "freight_charges": "35.00",
+        "invoice_total": "1540.22",
+        "line_items": [
+          {
+            "sku": "SKU-6603",
+            "description": "Safety glasses anti-fog",
+            "billed_qty": "150",
+            "printed_qty": null,
+            "unit_price": "3.75",
+            "line_amount": "562.50",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-6601",
+            "description": "Hi-vis safety vest class 2",
+            "billed_qty": "120",
+            "printed_qty": null,
+            "unit_price": "6.90",
+            "line_amount": "828.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880006",
+        "po_number": "PO-2026-0006",
+        "shipper_name": "Pioneer Safety Products",
+        "carrier": "BlueRiver LTL",
+        "line_items": [
+          {
+            "sku": "SKU-6603",
+            "description": "Safety glasses anti-fog",
+            "shipped_qty": "150",
+            "received_qty": "150",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-6601",
+            "description": "Hi-vis safety vest class 2",
+            "shipped_qty": "120",
+            "received_qty": "120",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-07",
+      "title": "Scanned invoice and scanned BOL with handwritten receipt confirmation",
+      "po_number": "PO-2026-0007",
+      "files": {
+        "invoice": "synthetic_docs/case-07/invoice.pdf",
+        "bol": "synthetic_docs/case-07/bol.pdf"
+      },
+      "scanned": {
+        "invoice": true,
+        "bol": true
+      },
+      "invoice": {
+        "invoice_number": "GH-7781",
+        "po_number": "PO-2026-0007",
+        "vendor_name": "Granite Hydraulics Corp",
+        "vendor_id": "V-1007",
+        "invoice_date": "2026-03-07",
+        "currency": "USD",
+        "subtotal": "47352.50",
+        "tax_amount": "3906.58",
+        "freight_charges": "35.00",
+        "invoice_total": "51294.08",
+        "line_items": [
+          {
+            "sku": "SKU-7702",
+            "description": "Gear pump 11cc",
+            "billed_qty": "150",
+            "printed_qty": null,
+            "unit_price": "312.00",
+            "line_amount": "46800.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-7703",
+            "description": "Quick coupler 1/2in NPT",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "22.10",
+            "line_amount": "552.50",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880007",
+        "po_number": "PO-2026-0007",
+        "shipper_name": "Granite Hydraulics Corp",
+        "carrier": "Keystone Carriers",
+        "line_items": [
+          {
+            "sku": "SKU-7702",
+            "description": "Gear pump 11cc",
+            "shipped_qty": "150",
+            "received_qty": "150",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-7703",
+            "description": "Quick coupler 1/2in NPT",
+            "shipped_qty": "25",
+            "received_qty": "25",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-08",
+      "title": "Unit price +1.5% (inside 2% tolerance), EUR vendor",
+      "po_number": "PO-2026-0008",
+      "files": {
+        "invoice": "synthetic_docs/case-08/invoice.pdf",
+        "bol": "synthetic_docs/case-08/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "MC-2026-0815",
+        "po_number": "PO-2026-0008",
+        "vendor_name": "Meridian Chemicals GmbH",
+        "vendor_id": "V-1008",
+        "invoice_date": "2026-03-08",
+        "currency": "EUR",
+        "subtotal": "2177.40",
+        "tax_amount": "0.00",
+        "freight_charges": "35.00",
+        "invoice_total": "2212.40",
+        "line_items": [
+          {
+            "sku": "SKU-8801",
+            "description": "Degreaser concentrate 5gal",
+            "billed_qty": "24",
+            "printed_qty": null,
+            "unit_price": "74.10",
+            "line_amount": "1778.40",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-8802",
+            "description": "Absorbent pads (bale/100)",
+            "billed_qty": "10",
+            "printed_qty": null,
+            "unit_price": "39.90",
+            "line_amount": "399.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880008",
+        "po_number": "PO-2026-0008",
+        "shipper_name": "Meridian Chemicals GmbH",
+        "carrier": "Atlas Regional Express",
+        "line_items": [
+          {
+            "sku": "SKU-8801",
+            "description": "Degreaser concentrate 5gal",
+            "shipped_qty": "24",
+            "received_qty": "24",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-8802",
+            "description": "Absorbent pads (bale/100)",
+            "shipped_qty": "10",
+            "received_qty": "10",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-09",
+      "title": "Partial billing: fewer units billed than received",
+      "po_number": "PO-2026-0009",
+      "files": {
+        "invoice": "synthetic_docs/case-09/invoice.pdf",
+        "bol": "synthetic_docs/case-09/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "INV-10909",
+        "po_number": "PO-2026-0009",
+        "vendor_name": "Acme Industrial Supply, Inc.",
+        "vendor_id": "V-1001",
+        "invoice_date": "2026-03-09",
+        "currency": "USD",
+        "subtotal": "3722.20",
+        "tax_amount": "307.08",
+        "freight_charges": "35.00",
+        "invoice_total": "4064.28",
+        "line_items": [
+          {
+            "sku": "SKU-1102",
+            "description": "Heavy-duty pallet jack wheel",
+            "billed_qty": "70",
+            "printed_qty": null,
+            "unit_price": "38.50",
+            "line_amount": "2695.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-1103",
+            "description": "Galvanized anchor bolt 3/8in (box/50)",
+            "billed_qty": "48",
+            "printed_qty": null,
+            "unit_price": "21.40",
+            "line_amount": "1027.20",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880009",
+        "po_number": "PO-2026-0009",
+        "shipper_name": "Acme Industrial Supply, Inc.",
+        "carrier": "Crossroads Freight Lines",
+        "line_items": [
+          {
+            "sku": "SKU-1102",
+            "description": "Heavy-duty pallet jack wheel",
+            "shipped_qty": "75",
+            "received_qty": "75",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-1103",
+            "description": "Galvanized anchor bolt 3/8in (box/50)",
+            "shipped_qty": "48",
+            "received_qty": "48",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-10",
+      "title": "Scanned BOL, signed, no notes",
+      "po_number": "PO-2026-0010",
+      "files": {
+        "invoice": "synthetic_docs/case-10/invoice.pdf",
+        "bol": "synthetic_docs/case-10/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": true
+      },
+      "invoice": {
+        "invoice_number": "NP-221010",
+        "po_number": "PO-2026-0010",
+        "vendor_name": "Northwind Packaging LLC",
+        "vendor_id": "V-1002",
+        "invoice_date": "2026-03-10",
+        "currency": "USD",
+        "subtotal": "5283.25",
+        "tax_amount": "435.87",
+        "freight_charges": "35.00",
+        "invoice_total": "5754.12",
+        "line_items": [
+          {
+            "sku": "SKU-2202",
+            "description": "Stretch wrap film 18in x 1500ft",
+            "billed_qty": "75",
+            "printed_qty": null,
+            "unit_price": "24.95",
+            "line_amount": "1871.25",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2203",
+            "description": "Kraft packing paper roll 36in",
+            "billed_qty": "40",
+            "printed_qty": null,
+            "unit_price": "42.00",
+            "line_amount": "1680.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2204",
+            "description": "Poly strapping 1/2in x 7200ft",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "56.80",
+            "line_amount": "1420.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2201",
+            "description": "Corrugated box 18x18x24 (bundle/25)",
+            "billed_qty": "10",
+            "printed_qty": null,
+            "unit_price": "31.20",
+            "line_amount": "312.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880010",
+        "po_number": "PO-2026-0010",
+        "shipper_name": "Northwind Packaging LLC",
+        "carrier": "BlueRiver LTL",
+        "line_items": [
+          {
+            "sku": "SKU-2202",
+            "description": "Stretch wrap film 18in x 1500ft",
+            "shipped_qty": "75",
+            "received_qty": "75",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2203",
+            "description": "Kraft packing paper roll 36in",
+            "shipped_qty": "40",
+            "received_qty": "40",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2204",
+            "description": "Poly strapping 1/2in x 7200ft",
+            "shipped_qty": "25",
+            "received_qty": "25",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2201",
+            "description": "Corrugated box 18x18x24 (bundle/25)",
+            "shipped_qty": "10",
+            "received_qty": "10",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-11",
+      "title": "Unauthorised price hike +5% on one line",
+      "po_number": "PO-2026-0011",
+      "files": {
+        "invoice": "synthetic_docs/case-11/invoice.pdf",
+        "bol": "synthetic_docs/case-11/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "BF-3111",
+        "po_number": "PO-2026-0011",
+        "vendor_name": "Bluewater Fasteners Co.",
+        "vendor_id": "V-1003",
+        "invoice_date": "2026-03-11",
+        "currency": "USD",
+        "subtotal": "3514.50",
+        "tax_amount": "289.95",
+        "freight_charges": "35.00",
+        "invoice_total": "3839.45",
+        "line_items": [
+          {
+            "sku": "SKU-3303",
+            "description": "Flat washer M10 (box/250)",
+            "billed_qty": "75",
+            "printed_qty": null,
+            "unit_price": "7.80",
+            "line_amount": "585.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-3301",
+            "description": "Hex bolt M10x40 zinc (box/100)",
+            "billed_qty": "150",
+            "printed_qty": null,
+            "unit_price": "19.53",
+            "line_amount": "2929.50",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880011",
+        "po_number": "PO-2026-0011",
+        "shipper_name": "Bluewater Fasteners Co.",
+        "carrier": "Keystone Carriers",
+        "line_items": [
+          {
+            "sku": "SKU-3303",
+            "description": "Flat washer M10 (box/250)",
+            "shipped_qty": "75",
+            "received_qty": "75",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-3301",
+            "description": "Hex bolt M10x40 zinc (box/100)",
+            "shipped_qty": "150",
+            "received_qty": "150",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "PRICE_OVER_TOLERANCE"
+        ]
+      }
+    },
+    {
+      "id": "case-12",
+      "title": "Price hike +12% on every line",
+      "po_number": "PO-2026-0012",
+      "files": {
+        "invoice": "synthetic_docs/case-12/invoice.pdf",
+        "bol": "synthetic_docs/case-12/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "SED-41212",
+        "po_number": "PO-2026-0012",
+        "vendor_name": "Summit Electrical Distributors",
+        "vendor_id": "V-1004",
+        "invoice_date": "2026-03-12",
+        "currency": "USD",
+        "subtotal": "21348.00",
+        "tax_amount": "1761.21",
+        "freight_charges": "35.00",
+        "invoice_total": "23144.21",
+        "line_items": [
+          {
+            "sku": "SKU-4403",
+            "description": "20A GFCI receptacle",
+            "billed_qty": "100",
+            "printed_qty": null,
+            "unit_price": "19.32",
+            "line_amount": "1932.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-4401",
+            "description": "LED high-bay fixture 150W",
+            "billed_qty": "75",
+            "printed_qty": null,
+            "unit_price": "144.48",
+            "line_amount": "10836.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-4402",
+            "description": "12/3 SJOOW cord (250ft)",
+            "billed_qty": "40",
+            "printed_qty": null,
+            "unit_price": "214.50",
+            "line_amount": "8580.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880012",
+        "po_number": "PO-2026-0012",
+        "shipper_name": "Summit Electrical Distributors",
+        "carrier": "Atlas Regional Express",
+        "line_items": [
+          {
+            "sku": "SKU-4403",
+            "description": "20A GFCI receptacle",
+            "shipped_qty": "100",
+            "received_qty": "100",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-4401",
+            "description": "LED high-bay fixture 150W",
+            "shipped_qty": "75",
+            "received_qty": "75",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-4402",
+            "description": "12/3 SJOOW cord (250ft)",
+            "shipped_qty": "40",
+            "received_qty": "40",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "PRICE_OVER_TOLERANCE"
+        ]
+      }
+    },
+    {
+      "id": "case-13",
+      "title": "Handwritten short-ship note: Received 48/50 - 2 damaged",
+      "po_number": "PO-2026-0013",
+      "files": {
+        "invoice": "synthetic_docs/case-13/invoice.pdf",
+        "bol": "synthetic_docs/case-13/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": true
+      },
+      "invoice": {
+        "invoice_number": "RL-5013",
+        "po_number": "PO-2026-0013",
+        "vendor_name": "Redline Logistics Parts Ltd",
+        "vendor_id": "V-1005",
+        "invoice_date": "2026-03-13",
+        "currency": "USD",
+        "subtotal": "7460.80",
+        "tax_amount": "615.52",
+        "freight_charges": "35.00",
+        "invoice_total": "8111.32",
+        "line_items": [
+          {
+            "sku": "SKU-5501",
+            "description": "Forklift brake pad set",
+            "billed_qty": "100",
+            "printed_qty": null,
+            "unit_price": "64.00",
+            "line_amount": "6400.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-5502",
+            "description": "Dock leveler hydraulic seal kit",
+            "billed_qty": "12",
+            "printed_qty": null,
+            "unit_price": "88.40",
+            "line_amount": "1060.80",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880013",
+        "po_number": "PO-2026-0013",
+        "shipper_name": "Redline Logistics Parts Ltd",
+        "carrier": "Crossroads Freight Lines",
+        "line_items": [
+          {
+            "sku": "SKU-5501",
+            "description": "Forklift brake pad set",
+            "shipped_qty": "100",
+            "received_qty": "98",
+            "damaged_qty": "2"
+          },
+          {
+            "sku": "SKU-5502",
+            "description": "Dock leveler hydraulic seal kit",
+            "shipped_qty": "12",
+            "received_qty": "12",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "QTY_EXCEEDS_RECEIVED"
+        ]
+      }
+    },
+    {
+      "id": "case-14",
+      "title": "Handwritten 'short 6' on second line",
+      "po_number": "PO-2026-0014",
+      "files": {
+        "invoice": "synthetic_docs/case-14/invoice.pdf",
+        "bol": "synthetic_docs/case-14/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": true
+      },
+      "invoice": {
+        "invoice_number": "PSP-66114",
+        "po_number": "PO-2026-0014",
+        "vendor_name": "Pioneer Safety Products",
+        "vendor_id": "V-1006",
+        "invoice_date": "2026-03-14",
+        "currency": "USD",
+        "subtotal": "621.00",
+        "tax_amount": "51.23",
+        "freight_charges": "35.00",
+        "invoice_total": "707.23",
+        "line_items": [
+          {
+            "sku": "SKU-6602",
+            "description": "Cut-resistant gloves A4 (dozen)",
+            "billed_qty": "12",
+            "printed_qty": null,
+            "unit_price": "48.00",
+            "line_amount": "576.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-6603",
+            "description": "Safety glasses anti-fog",
+            "billed_qty": "12",
+            "printed_qty": null,
+            "unit_price": "3.75",
+            "line_amount": "45.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880014",
+        "po_number": "PO-2026-0014",
+        "shipper_name": "Pioneer Safety Products",
+        "carrier": "BlueRiver LTL",
+        "line_items": [
+          {
+            "sku": "SKU-6602",
+            "description": "Cut-resistant gloves A4 (dozen)",
+            "shipped_qty": "12",
+            "received_qty": "12",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-6603",
+            "description": "Safety glasses anti-fog",
+            "shipped_qty": "12",
+            "received_qty": "6",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "QTY_EXCEEDS_RECEIVED"
+        ]
+      }
+    },
+    {
+      "id": "case-15",
+      "title": "Digital e-POD shows fewer received than billed",
+      "po_number": "PO-2026-0015",
+      "files": {
+        "invoice": "synthetic_docs/case-15/invoice.pdf",
+        "bol": "synthetic_docs/case-15/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "GH-7815",
+        "po_number": "PO-2026-0015",
+        "vendor_name": "Granite Hydraulics Corp",
+        "vendor_id": "V-1007",
+        "invoice_date": "2026-03-15",
+        "currency": "USD",
+        "subtotal": "18472.80",
+        "tax_amount": "1524.01",
+        "freight_charges": "35.00",
+        "invoice_total": "20031.81",
+        "line_items": [
+          {
+            "sku": "SKU-7702",
+            "description": "Gear pump 11cc",
+            "billed_qty": "50",
+            "printed_qty": null,
+            "unit_price": "312.00",
+            "line_amount": "15600.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-7703",
+            "description": "Quick coupler 1/2in NPT",
+            "billed_qty": "48",
+            "printed_qty": null,
+            "unit_price": "22.10",
+            "line_amount": "1060.80",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-7701",
+            "description": "Hydraulic hose 1/2in x 10ft",
+            "billed_qty": "40",
+            "printed_qty": null,
+            "unit_price": "45.30",
+            "line_amount": "1812.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880015",
+        "po_number": "PO-2026-0015",
+        "shipper_name": "Granite Hydraulics Corp",
+        "carrier": "Keystone Carriers",
+        "line_items": [
+          {
+            "sku": "SKU-7702",
+            "description": "Gear pump 11cc",
+            "shipped_qty": "50",
+            "received_qty": "42",
+            "damaged_qty": "8"
+          },
+          {
+            "sku": "SKU-7703",
+            "description": "Quick coupler 1/2in NPT",
+            "shipped_qty": "48",
+            "received_qty": "48",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-7701",
+            "description": "Hydraulic hose 1/2in x 10ft",
+            "shipped_qty": "40",
+            "received_qty": "40",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "QTY_EXCEEDS_RECEIVED"
+        ]
+      }
+    },
+    {
+      "id": "case-16",
+      "title": "Invoice quantity struck through and rewritten by hand",
+      "po_number": "PO-2026-0016",
+      "files": {
+        "invoice": "synthetic_docs/case-16/invoice.pdf",
+        "bol": "synthetic_docs/case-16/bol.pdf"
+      },
+      "scanned": {
+        "invoice": true,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "MC-2026-1602",
+        "po_number": "PO-2026-0016",
+        "vendor_name": "Meridian Chemicals GmbH",
+        "vendor_id": "V-1008",
+        "invoice_date": "2026-03-16",
+        "currency": "EUR",
+        "subtotal": "15060.00",
+        "tax_amount": "0.00",
+        "freight_charges": "35.00",
+        "invoice_total": "15095.00",
+        "line_items": [
+          {
+            "sku": "SKU-8802",
+            "description": "Absorbent pads (bale/100)",
+            "billed_qty": "196",
+            "printed_qty": "200",
+            "unit_price": "39.90",
+            "line_amount": "7980.00",
+            "altered_by_hand": true
+          },
+          {
+            "sku": "SKU-8803",
+            "description": "Spill kit 30gal",
+            "billed_qty": "60",
+            "printed_qty": null,
+            "unit_price": "118.00",
+            "line_amount": "7080.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880016",
+        "po_number": "PO-2026-0016",
+        "shipper_name": "Meridian Chemicals GmbH",
+        "carrier": "Atlas Regional Express",
+        "line_items": [
+          {
+            "sku": "SKU-8802",
+            "description": "Absorbent pads (bale/100)",
+            "shipped_qty": "200",
+            "received_qty": "200",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-8803",
+            "description": "Spill kit 30gal",
+            "shipped_qty": "60",
+            "received_qty": "60",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "INVOICE_ALTERED_BY_HAND"
+        ]
+      }
+    },
+    {
+      "id": "case-17",
+      "title": "Total overstated by $100 (vendor arithmetic error)",
+      "po_number": "PO-2026-0017",
+      "files": {
+        "invoice": "synthetic_docs/case-17/invoice.pdf",
+        "bol": "synthetic_docs/case-17/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "INV-11717",
+        "po_number": "PO-2026-0017",
+        "vendor_name": "Acme Industrial Supply, Inc.",
+        "vendor_id": "V-1001",
+        "invoice_date": "2026-03-17",
+        "currency": "USD",
+        "subtotal": "1966.00",
+        "tax_amount": "162.20",
+        "freight_charges": "35.00",
+        "invoice_total": "2263.20",
+        "line_items": [
+          {
+            "sku": "SKU-1104",
+            "description": "Industrial caster 5in swivel",
+            "billed_qty": "100",
+            "printed_qty": null,
+            "unit_price": "16.75",
+            "line_amount": "1675.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-1101",
+            "description": "Steel shelving bracket, 12in",
+            "billed_qty": "60",
+            "printed_qty": null,
+            "unit_price": "4.85",
+            "line_amount": "291.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880017",
+        "po_number": "PO-2026-0017",
+        "shipper_name": "Acme Industrial Supply, Inc.",
+        "carrier": "Crossroads Freight Lines",
+        "line_items": [
+          {
+            "sku": "SKU-1104",
+            "description": "Industrial caster 5in swivel",
+            "shipped_qty": "100",
+            "received_qty": "100",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-1101",
+            "description": "Steel shelving bracket, 12in",
+            "shipped_qty": "60",
+            "received_qty": "60",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "MATH_TOTAL_MISMATCH"
+        ]
+      }
+    },
+    {
+      "id": "case-18",
+      "title": "Line amount does not equal qty x price",
+      "po_number": "PO-2026-0018",
+      "files": {
+        "invoice": "synthetic_docs/case-18/invoice.pdf",
+        "bol": "synthetic_docs/case-18/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "NP-221818",
+        "po_number": "PO-2026-0018",
+        "vendor_name": "Northwind Packaging LLC",
+        "vendor_id": "V-1002",
+        "invoice_date": "2026-03-18",
+        "currency": "USD",
+        "subtotal": "2607.60",
+        "tax_amount": "215.13",
+        "freight_charges": "35.00",
+        "invoice_total": "2857.73",
+        "line_items": [
+          {
+            "sku": "SKU-2201",
+            "description": "Corrugated box 18x18x24 (bundle/25)",
+            "billed_qty": "10",
+            "printed_qty": null,
+            "unit_price": "31.20",
+            "line_amount": "312.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2202",
+            "description": "Stretch wrap film 18in x 1500ft",
+            "billed_qty": "48",
+            "printed_qty": null,
+            "unit_price": "24.95",
+            "line_amount": "1287.60",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2203",
+            "description": "Kraft packing paper roll 36in",
+            "billed_qty": "24",
+            "printed_qty": null,
+            "unit_price": "42.00",
+            "line_amount": "1008.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880018",
+        "po_number": "PO-2026-0018",
+        "shipper_name": "Northwind Packaging LLC",
+        "carrier": "BlueRiver LTL",
+        "line_items": [
+          {
+            "sku": "SKU-2201",
+            "description": "Corrugated box 18x18x24 (bundle/25)",
+            "shipped_qty": "10",
+            "received_qty": "10",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2202",
+            "description": "Stretch wrap film 18in x 1500ft",
+            "shipped_qty": "48",
+            "received_qty": "48",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2203",
+            "description": "Kraft packing paper roll 36in",
+            "shipped_qty": "24",
+            "received_qty": "24",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "MATH_LINE_MISMATCH"
+        ]
+      }
+    },
+    {
+      "id": "case-19",
+      "title": "Exact re-submission of paid invoice INV-77120",
+      "po_number": "PO-2026-0019",
+      "files": {
+        "invoice": "synthetic_docs/case-19/invoice.pdf",
+        "bol": "synthetic_docs/case-19/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "INV-77120",
+        "po_number": "PO-2026-0019",
+        "vendor_name": "Bluewater Fasteners Co.",
+        "vendor_id": "V-1003",
+        "invoice_date": "2026-03-19",
+        "currency": "USD",
+        "subtotal": "4365.00",
+        "tax_amount": "360.11",
+        "freight_charges": "45.00",
+        "invoice_total": "4770.11",
+        "line_items": [
+          {
+            "sku": "SKU-3302",
+            "description": "Nylon lock nut M10 (box/100)",
+            "billed_qty": "100",
+            "printed_qty": null,
+            "unit_price": "9.45",
+            "line_amount": "945.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-3303",
+            "description": "Flat washer M10 (box/250)",
+            "billed_qty": "200",
+            "printed_qty": null,
+            "unit_price": "7.80",
+            "line_amount": "1560.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-3301",
+            "description": "Hex bolt M10x40 zinc (box/100)",
+            "billed_qty": "100",
+            "printed_qty": null,
+            "unit_price": "18.60",
+            "line_amount": "1860.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880019",
+        "po_number": "PO-2026-0019",
+        "shipper_name": "Bluewater Fasteners Co.",
+        "carrier": "Keystone Carriers",
+        "line_items": [
+          {
+            "sku": "SKU-3302",
+            "description": "Nylon lock nut M10 (box/100)",
+            "shipped_qty": "100",
+            "received_qty": "100",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-3303",
+            "description": "Flat washer M10 (box/250)",
+            "shipped_qty": "200",
+            "received_qty": "200",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-3301",
+            "description": "Hex bolt M10x40 zinc (box/100)",
+            "shipped_qty": "100",
+            "received_qty": "100",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "DUPLICATE_INVOICE"
+        ]
+      }
+    },
+    {
+      "id": "case-20",
+      "title": "Paid invoice NW-004512 re-sent as NW-4512",
+      "po_number": "PO-2026-0020",
+      "files": {
+        "invoice": "synthetic_docs/case-20/invoice.pdf",
+        "bol": "synthetic_docs/case-20/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "NW-4512",
+        "po_number": "PO-2026-0020",
+        "vendor_name": "Summit Electrical Distributors",
+        "vendor_id": "V-1004",
+        "invoice_date": "2026-03-20",
+        "currency": "USD",
+        "subtotal": "17010.00",
+        "tax_amount": "1403.33",
+        "freight_charges": "60.00",
+        "invoice_total": "18473.33",
+        "line_items": [
+          {
+            "sku": "SKU-4401",
+            "description": "LED high-bay fixture 150W",
+            "billed_qty": "60",
+            "printed_qty": null,
+            "unit_price": "129.00",
+            "line_amount": "7740.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-4402",
+            "description": "12/3 SJOOW cord (250ft)",
+            "billed_qty": "40",
+            "printed_qty": null,
+            "unit_price": "214.50",
+            "line_amount": "8580.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-4403",
+            "description": "20A GFCI receptacle",
+            "billed_qty": "40",
+            "printed_qty": null,
+            "unit_price": "17.25",
+            "line_amount": "690.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880020",
+        "po_number": "PO-2026-0020",
+        "shipper_name": "Summit Electrical Distributors",
+        "carrier": "Atlas Regional Express",
+        "line_items": [
+          {
+            "sku": "SKU-4401",
+            "description": "LED high-bay fixture 150W",
+            "shipped_qty": "60",
+            "received_qty": "60",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-4402",
+            "description": "12/3 SJOOW cord (250ft)",
+            "shipped_qty": "40",
+            "received_qty": "40",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-4403",
+            "description": "20A GFCI receptacle",
+            "shipped_qty": "40",
+            "received_qty": "40",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "DUPLICATE_INVOICE"
+        ]
+      }
+    },
+    {
+      "id": "case-21",
+      "title": "Item that was never ordered",
+      "po_number": "PO-2026-0021",
+      "files": {
+        "invoice": "synthetic_docs/case-21/invoice.pdf",
+        "bol": "synthetic_docs/case-21/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "PSP-66221",
+        "po_number": "PO-2026-0021",
+        "vendor_name": "Redline Logistics Parts Ltd",
+        "vendor_id": "V-1005",
+        "invoice_date": "2026-03-21",
+        "currency": "USD",
+        "subtotal": "5377.00",
+        "tax_amount": "443.60",
+        "freight_charges": "35.00",
+        "invoice_total": "5855.60",
+        "line_items": [
+          {
+            "sku": "SKU-5501",
+            "description": "Forklift brake pad set",
+            "billed_qty": "48",
+            "printed_qty": null,
+            "unit_price": "64.00",
+            "line_amount": "3072.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-5502",
+            "description": "Dock leveler hydraulic seal kit",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "88.40",
+            "line_amount": "2210.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-9901",
+            "description": "Expedite handling fee item",
+            "billed_qty": "1",
+            "printed_qty": null,
+            "unit_price": "95.00",
+            "line_amount": "95.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880021",
+        "po_number": "PO-2026-0021",
+        "shipper_name": "Redline Logistics Parts Ltd",
+        "carrier": "Crossroads Freight Lines",
+        "line_items": [
+          {
+            "sku": "SKU-5501",
+            "description": "Forklift brake pad set",
+            "shipped_qty": "48",
+            "received_qty": "48",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-5502",
+            "description": "Dock leveler hydraulic seal kit",
+            "shipped_qty": "25",
+            "received_qty": "25",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "UNORDERED_ITEM"
+        ]
+      }
+    },
+    {
+      "id": "case-22",
+      "title": "Invoice from a different vendor than the PO",
+      "po_number": "PO-2026-0022",
+      "files": {
+        "invoice": "synthetic_docs/case-22/invoice.pdf",
+        "bol": "synthetic_docs/case-22/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "NP-222222",
+        "po_number": "PO-2026-0022",
+        "vendor_name": "Northwind Packaging LLC",
+        "vendor_id": "V-1002",
+        "invoice_date": "2026-03-22",
+        "currency": "USD",
+        "subtotal": "3870.30",
+        "tax_amount": "319.30",
+        "freight_charges": "35.00",
+        "invoice_total": "4224.60",
+        "line_items": [
+          {
+            "sku": "SKU-6603",
+            "description": "Safety glasses anti-fog",
+            "billed_qty": "50",
+            "printed_qty": null,
+            "unit_price": "3.75",
+            "line_amount": "187.50",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-6601",
+            "description": "Hi-vis safety vest class 2",
+            "billed_qty": "12",
+            "printed_qty": null,
+            "unit_price": "6.90",
+            "line_amount": "82.80",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-6602",
+            "description": "Cut-resistant gloves A4 (dozen)",
+            "billed_qty": "75",
+            "printed_qty": null,
+            "unit_price": "48.00",
+            "line_amount": "3600.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880022",
+        "po_number": "PO-2026-0022",
+        "shipper_name": "Pioneer Safety Products",
+        "carrier": "BlueRiver LTL",
+        "line_items": [
+          {
+            "sku": "SKU-6603",
+            "description": "Safety glasses anti-fog",
+            "shipped_qty": "50",
+            "received_qty": "50",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-6601",
+            "description": "Hi-vis safety vest class 2",
+            "shipped_qty": "12",
+            "received_qty": "12",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-6602",
+            "description": "Cut-resistant gloves A4 (dozen)",
+            "shipped_qty": "75",
+            "received_qty": "75",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "VENDOR_MISMATCH"
+        ]
+      }
+    },
+    {
+      "id": "case-23",
+      "title": "Freight above the PO allowance",
+      "po_number": "PO-2026-0023",
+      "files": {
+        "invoice": "synthetic_docs/case-23/invoice.pdf",
+        "bol": "synthetic_docs/case-23/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "SED-42323",
+        "po_number": "PO-2026-0023",
+        "vendor_name": "Granite Hydraulics Corp",
+        "vendor_id": "V-1007",
+        "invoice_date": "2026-03-23",
+        "currency": "USD",
+        "subtotal": "6231.60",
+        "tax_amount": "514.11",
+        "freight_charges": "160.00",
+        "invoice_total": "6905.71",
+        "line_items": [
+          {
+            "sku": "SKU-7703",
+            "description": "Quick coupler 1/2in NPT",
+            "billed_qty": "36",
+            "printed_qty": null,
+            "unit_price": "22.10",
+            "line_amount": "795.60",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-7701",
+            "description": "Hydraulic hose 1/2in x 10ft",
+            "billed_qty": "120",
+            "printed_qty": null,
+            "unit_price": "45.30",
+            "line_amount": "5436.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880023",
+        "po_number": "PO-2026-0023",
+        "shipper_name": "Granite Hydraulics Corp",
+        "carrier": "Keystone Carriers",
+        "line_items": [
+          {
+            "sku": "SKU-7703",
+            "description": "Quick coupler 1/2in NPT",
+            "shipped_qty": "36",
+            "received_qty": "36",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-7701",
+            "description": "Hydraulic hose 1/2in x 10ft",
+            "shipped_qty": "120",
+            "received_qty": "120",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "FREIGHT_OVER_ALLOWANCE"
+        ]
+      }
+    },
+    {
+      "id": "case-24",
+      "title": "EUR purchase order invoiced in USD",
+      "po_number": "PO-2026-0024",
+      "files": {
+        "invoice": "synthetic_docs/case-24/invoice.pdf",
+        "bol": "synthetic_docs/case-24/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "MC-2026-2404",
+        "po_number": "PO-2026-0024",
+        "vendor_name": "Meridian Chemicals GmbH",
+        "vendor_id": "V-1008",
+        "invoice_date": "2026-03-24",
+        "currency": "USD",
+        "subtotal": "5399.00",
+        "tax_amount": "0.00",
+        "freight_charges": "35.00",
+        "invoice_total": "5434.00",
+        "line_items": [
+          {
+            "sku": "SKU-8803",
+            "description": "Spill kit 30gal",
+            "billed_qty": "10",
+            "printed_qty": null,
+            "unit_price": "118.00",
+            "line_amount": "1180.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-8801",
+            "description": "Degreaser concentrate 5gal",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "73.00",
+            "line_amount": "1825.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-8802",
+            "description": "Absorbent pads (bale/100)",
+            "billed_qty": "60",
+            "printed_qty": null,
+            "unit_price": "39.90",
+            "line_amount": "2394.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880024",
+        "po_number": "PO-2026-0024",
+        "shipper_name": "Meridian Chemicals GmbH",
+        "carrier": "Atlas Regional Express",
+        "line_items": [
+          {
+            "sku": "SKU-8803",
+            "description": "Spill kit 30gal",
+            "shipped_qty": "10",
+            "received_qty": "10",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-8801",
+            "description": "Degreaser concentrate 5gal",
+            "shipped_qty": "25",
+            "received_qty": "25",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-8802",
+            "description": "Absorbent pads (bale/100)",
+            "shipped_qty": "60",
+            "received_qty": "60",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "CURRENCY_MISMATCH"
+        ]
+      }
+    },
+    {
+      "id": "case-25",
+      "title": "Over-shipment received and billed above PO quantity",
+      "po_number": "PO-2026-0025",
+      "files": {
+        "invoice": "synthetic_docs/case-25/invoice.pdf",
+        "bol": "synthetic_docs/case-25/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "RL-5025",
+        "po_number": "PO-2026-0025",
+        "vendor_name": "Acme Industrial Supply, Inc.",
+        "vendor_id": "V-1001",
+        "invoice_date": "2026-03-25",
+        "currency": "USD",
+        "subtotal": "2744.00",
+        "tax_amount": "226.38",
+        "freight_charges": "35.00",
+        "invoice_total": "3005.38",
+        "line_items": [
+          {
+            "sku": "SKU-1104",
+            "description": "Industrial caster 5in swivel",
+            "billed_qty": "46",
+            "printed_qty": null,
+            "unit_price": "16.75",
+            "line_amount": "770.50",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-1101",
+            "description": "Steel shelving bracket, 12in",
+            "billed_qty": "10",
+            "printed_qty": null,
+            "unit_price": "4.85",
+            "line_amount": "48.50",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-1102",
+            "description": "Heavy-duty pallet jack wheel",
+            "billed_qty": "50",
+            "printed_qty": null,
+            "unit_price": "38.50",
+            "line_amount": "1925.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880025",
+        "po_number": "PO-2026-0025",
+        "shipper_name": "Acme Industrial Supply, Inc.",
+        "carrier": "Crossroads Freight Lines",
+        "line_items": [
+          {
+            "sku": "SKU-1104",
+            "description": "Industrial caster 5in swivel",
+            "shipped_qty": "46",
+            "received_qty": "46",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-1101",
+            "description": "Steel shelving bracket, 12in",
+            "shipped_qty": "10",
+            "received_qty": "10",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-1102",
+            "description": "Heavy-duty pallet jack wheel",
+            "shipped_qty": "50",
+            "received_qty": "50",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "QTY_EXCEEDS_ORDERED"
+        ]
+      }
+    },
+    {
+      "id": "case-26",
+      "title": "Scanned invoice, price +2.5% (just over tolerance)",
+      "po_number": "PO-2026-0026",
+      "files": {
+        "invoice": "synthetic_docs/case-26/invoice.pdf",
+        "bol": "synthetic_docs/case-26/bol.pdf"
+      },
+      "scanned": {
+        "invoice": true,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "PSP-66326",
+        "po_number": "PO-2026-0026",
+        "vendor_name": "Northwind Packaging LLC",
+        "vendor_id": "V-1002",
+        "invoice_date": "2026-03-26",
+        "currency": "USD",
+        "subtotal": "4397.03",
+        "tax_amount": "362.75",
+        "freight_charges": "35.00",
+        "invoice_total": "4794.78",
+        "line_items": [
+          {
+            "sku": "SKU-2204",
+            "description": "Poly strapping 1/2in x 7200ft",
+            "billed_qty": "24",
+            "printed_qty": null,
+            "unit_price": "58.22",
+            "line_amount": "1397.28",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2201",
+            "description": "Corrugated box 18x18x24 (bundle/25)",
+            "billed_qty": "60",
+            "printed_qty": null,
+            "unit_price": "31.20",
+            "line_amount": "1872.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2202",
+            "description": "Stretch wrap film 18in x 1500ft",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "24.95",
+            "line_amount": "623.75",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-2203",
+            "description": "Kraft packing paper roll 36in",
+            "billed_qty": "12",
+            "printed_qty": null,
+            "unit_price": "42.00",
+            "line_amount": "504.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880026",
+        "po_number": "PO-2026-0026",
+        "shipper_name": "Northwind Packaging LLC",
+        "carrier": "BlueRiver LTL",
+        "line_items": [
+          {
+            "sku": "SKU-2204",
+            "description": "Poly strapping 1/2in x 7200ft",
+            "shipped_qty": "24",
+            "received_qty": "24",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2201",
+            "description": "Corrugated box 18x18x24 (bundle/25)",
+            "shipped_qty": "60",
+            "received_qty": "60",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2202",
+            "description": "Stretch wrap film 18in x 1500ft",
+            "shipped_qty": "25",
+            "received_qty": "25",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-2203",
+            "description": "Kraft packing paper roll 36in",
+            "shipped_qty": "12",
+            "received_qty": "12",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "PRICE_OVER_TOLERANCE"
+        ]
+      }
+    },
+    {
+      "id": "case-27",
+      "title": "BOL printed qty struck through, corrected by hand",
+      "po_number": "PO-2026-0027",
+      "files": {
+        "invoice": "synthetic_docs/case-27/invoice.pdf",
+        "bol": "synthetic_docs/case-27/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": true
+      },
+      "invoice": {
+        "invoice_number": "GH-7827",
+        "po_number": "PO-2026-0027",
+        "vendor_name": "Bluewater Fasteners Co.",
+        "vendor_id": "V-1003",
+        "invoice_date": "2026-03-27",
+        "currency": "USD",
+        "subtotal": "3792.00",
+        "tax_amount": "312.84",
+        "freight_charges": "35.00",
+        "invoice_total": "4139.84",
+        "line_items": [
+          {
+            "sku": "SKU-3303",
+            "description": "Flat washer M10 (box/250)",
+            "billed_qty": "200",
+            "printed_qty": null,
+            "unit_price": "7.80",
+            "line_amount": "1560.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-3301",
+            "description": "Hex bolt M10x40 zinc (box/100)",
+            "billed_qty": "120",
+            "printed_qty": null,
+            "unit_price": "18.60",
+            "line_amount": "2232.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880027",
+        "po_number": "PO-2026-0027",
+        "shipper_name": "Bluewater Fasteners Co.",
+        "carrier": "Keystone Carriers",
+        "line_items": [
+          {
+            "sku": "SKU-3303",
+            "description": "Flat washer M10 (box/250)",
+            "shipped_qty": "200",
+            "received_qty": "194",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-3301",
+            "description": "Hex bolt M10x40 zinc (box/100)",
+            "shipped_qty": "120",
+            "received_qty": "120",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "QTY_EXCEEDS_RECEIVED"
+        ]
+      }
+    },
+    {
+      "id": "case-28",
+      "title": "Damaged units noted but accepted (no short-ship)",
+      "po_number": "PO-2026-0028",
+      "files": {
+        "invoice": "synthetic_docs/case-28/invoice.pdf",
+        "bol": "synthetic_docs/case-28/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": true
+      },
+      "invoice": {
+        "invoice_number": "INV-12828",
+        "po_number": "PO-2026-0028",
+        "vendor_name": "Summit Electrical Distributors",
+        "vendor_id": "V-1004",
+        "invoice_date": "2026-03-01",
+        "currency": "USD",
+        "subtotal": "49506.00",
+        "tax_amount": "4084.25",
+        "freight_charges": "35.00",
+        "invoice_total": "53625.25",
+        "line_items": [
+          {
+            "sku": "SKU-4401",
+            "description": "LED high-bay fixture 150W",
+            "billed_qty": "48",
+            "printed_qty": null,
+            "unit_price": "129.00",
+            "line_amount": "6192.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-4402",
+            "description": "12/3 SJOOW cord (250ft)",
+            "billed_qty": "200",
+            "printed_qty": null,
+            "unit_price": "214.50",
+            "line_amount": "42900.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-4403",
+            "description": "20A GFCI receptacle",
+            "billed_qty": "24",
+            "printed_qty": null,
+            "unit_price": "17.25",
+            "line_amount": "414.00",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880028",
+        "po_number": "PO-2026-0028",
+        "shipper_name": "Summit Electrical Distributors",
+        "carrier": "Atlas Regional Express",
+        "line_items": [
+          {
+            "sku": "SKU-4401",
+            "description": "LED high-bay fixture 150W",
+            "shipped_qty": "48",
+            "received_qty": "48",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-4402",
+            "description": "12/3 SJOOW cord (250ft)",
+            "shipped_qty": "200",
+            "received_qty": "200",
+            "damaged_qty": "3"
+          },
+          {
+            "sku": "SKU-4403",
+            "description": "20A GFCI receptacle",
+            "shipped_qty": "24",
+            "received_qty": "24",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": true
+      },
+      "expected": {
+        "status": "MATCHED",
+        "codes": []
+      }
+    },
+    {
+      "id": "case-29",
+      "title": "BOL receiver signature line left blank",
+      "po_number": "PO-2026-0029",
+      "files": {
+        "invoice": "synthetic_docs/case-29/invoice.pdf",
+        "bol": "synthetic_docs/case-29/bol.pdf"
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": true
+      },
+      "invoice": {
+        "invoice_number": "PSP-66429",
+        "po_number": "PO-2026-0029",
+        "vendor_name": "Redline Logistics Parts Ltd",
+        "vendor_id": "V-1005",
+        "invoice_date": "2026-03-02",
+        "currency": "USD",
+        "subtotal": "13864.80",
+        "tax_amount": "1143.85",
+        "freight_charges": "35.00",
+        "invoice_total": "15043.65",
+        "line_items": [
+          {
+            "sku": "SKU-5502",
+            "description": "Dock leveler hydraulic seal kit",
+            "billed_qty": "150",
+            "printed_qty": null,
+            "unit_price": "88.40",
+            "line_amount": "13260.00",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-5503",
+            "description": "Conveyor roller 1.9in x 24in",
+            "billed_qty": "48",
+            "printed_qty": null,
+            "unit_price": "12.60",
+            "line_amount": "604.80",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": {
+        "bol_number": "BOL-880029",
+        "po_number": "PO-2026-0029",
+        "shipper_name": "Redline Logistics Parts Ltd",
+        "carrier": "Crossroads Freight Lines",
+        "line_items": [
+          {
+            "sku": "SKU-5502",
+            "description": "Dock leveler hydraulic seal kit",
+            "shipped_qty": "150",
+            "received_qty": "150",
+            "damaged_qty": "0"
+          },
+          {
+            "sku": "SKU-5503",
+            "description": "Conveyor roller 1.9in x 24in",
+            "shipped_qty": "48",
+            "received_qty": "48",
+            "damaged_qty": "0"
+          }
+        ],
+        "receiver_signature": false
+      },
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "MISSING_RECEIVER_SIGNATURE"
+        ]
+      }
+    },
+    {
+      "id": "case-30",
+      "title": "Invoice arrives, Bill of Lading never does",
+      "po_number": "PO-2026-0030",
+      "files": {
+        "invoice": "synthetic_docs/case-30/invoice.pdf",
+        "bol": null
+      },
+      "scanned": {
+        "invoice": false,
+        "bol": false
+      },
+      "invoice": {
+        "invoice_number": "GH-7830",
+        "po_number": "PO-2026-0030",
+        "vendor_name": "Pioneer Safety Products",
+        "vendor_id": "V-1006",
+        "invoice_date": "2026-03-03",
+        "currency": "USD",
+        "subtotal": "360.00",
+        "tax_amount": "29.70",
+        "freight_charges": "35.00",
+        "invoice_total": "424.70",
+        "line_items": [
+          {
+            "sku": "SKU-6603",
+            "description": "Safety glasses anti-fog",
+            "billed_qty": "50",
+            "printed_qty": null,
+            "unit_price": "3.75",
+            "line_amount": "187.50",
+            "altered_by_hand": false
+          },
+          {
+            "sku": "SKU-6601",
+            "description": "Hi-vis safety vest class 2",
+            "billed_qty": "25",
+            "printed_qty": null,
+            "unit_price": "6.90",
+            "line_amount": "172.50",
+            "altered_by_hand": false
+          }
+        ]
+      },
+      "bol": null,
+      "expected": {
+        "status": "EXCEPTION",
+        "codes": [
+          "MISSING_BOL"
+        ]
+      }
+    }
+  ]
+}

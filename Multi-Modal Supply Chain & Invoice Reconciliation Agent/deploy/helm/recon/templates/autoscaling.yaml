@@ -1,0 +1,118 @@
+{{- $fullname := include "recon.fullname" . }}
+{{- range $name := list "api" "web" }}
+{{- $c := index $.Values $name }}
+{{- if $c.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-{{ $name }}
+  labels: {{- include "recon.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullname }}-{{ $name }}
+  minReplicas: {{ $c.autoscaling.minReplicas }}
+  maxReplicas: {{ $c.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $c.autoscaling.targetCPUUtilizationPercentage }}
+    {{- with $c.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ . }}
+    {{- end }}
+  behavior:
+    # Scale up fast on a traffic spike...
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+        - { type: Pods, value: 4, periodSeconds: 30 }
+    # ...scale down slowly so short dips don't cause churn.
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - { type: Percent, value: 25, periodSeconds: 60 }
+{{- end }}
+{{- end }}
+{{- if .Values.worker.keda.enabled }}
+{{- $k := .Values.worker.keda }}
+{{- if .Values.temporal.apiKeyAuth }}
+---
+# Temporal Cloud API key (TEMPORAL_API_KEY in the integrations secret) so KEDA can read queue depth.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ $fullname }}-temporal
+  labels: {{- include "recon.labels" . | nindent 4 }}
+spec:
+  secretTargetRef:
+    - { parameter: apiKey, name: {{ include "recon.secretName" . }}, key: TEMPORAL_API_KEY }
+{{- end }}
+---
+# Workers scale on the Temporal task-queue backlog (workflow + activity tasks waiting for a poller),
+# the direct measure of "invoices waiting to be processed". KEDA owns the worker's HPA.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $fullname }}-worker
+  labels: {{- include "recon.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ $fullname }}-worker
+  minReplicaCount: {{ $k.minReplicas }}
+  maxReplicaCount: {{ $k.maxReplicas }}
+  pollingInterval: {{ $k.pollingInterval }}
+  cooldownPeriod: {{ $k.cooldownPeriod }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - { type: Pods, value: 2, periodSeconds: 60 }
+  triggers:
+    - type: temporal
+      metadata:
+        endpoint: {{ .Values.temporal.address | quote }}
+        namespace: {{ .Values.temporal.namespace | quote }}
+        taskQueue: {{ .Values.temporal.taskQueue | quote }}
+        queueTypes: "workflow,activity"
+        # Backlog per worker pod before another pod is added.
+        targetQueueSize: {{ $k.targetQueueSize | quote }}
+        activationTargetQueueSize: {{ $k.activationTargetQueueSize | quote }}
+      {{- if .Values.temporal.apiKeyAuth }}
+      authenticationRef:
+        name: {{ $fullname }}-temporal
+      {{- end }}
+    # Also scale on CPU: PDF rendering is CPU-heavy even when the backlog is short.
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: {{ $k.cpuUtilization | quote }}
+{{- end }}
+{{- if .Values.podDisruptionBudget.enabled }}
+{{- range $name := list "api" "web" "worker" }}
+---
+# Node drains and cluster-autoscaler scale-downs never take a component fully offline.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-{{ $name }}
+  labels: {{- include "recon.labels" $ | nindent 4 }}
+spec:
+  maxUnavailable: {{ $.Values.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "recon.selectorLabels" (dict "ctx" $ "component" $name) | nindent 6 }}
+{{- end }}
+{{- end }}
