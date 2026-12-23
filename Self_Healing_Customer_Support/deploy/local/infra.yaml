@@ -28,6 +28,7 @@ spec:
   template:
     metadata: { labels: { app: postgres } }
     spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: postgres
           image: pgvector/pgvector:pg17
@@ -35,12 +36,17 @@ spec:
             - { name: POSTGRES_USER, value: copilot }
             - { name: POSTGRES_PASSWORD, value: copilot-local }
             - { name: POSTGRES_DB, value: copilot }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
           args: [-c, max_connections=300]
           ports: [{ containerPort: 5432 }]
           readinessProbe: { exec: { command: [pg_isready, -U, copilot] }, periodSeconds: 5 }
           resources: { requests: { cpu: 100m, memory: 256Mi } }
-          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
-      volumes: [{ name: data, emptyDir: {} }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes: [{ name: data, emptyDir: {} }, { name: run, emptyDir: {} }, { name: tmp, emptyDir: {} }]
 ---
 apiVersion: v1
 kind: Service
@@ -56,6 +62,7 @@ spec:
   template:
     metadata: { labels: { app: redis } }
     spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: redis
           image: redis:7-alpine
@@ -64,6 +71,9 @@ spec:
           ports: [{ containerPort: 6379 }]
           readinessProbe: { exec: { command: [redis-cli, -a, redis-local, --no-auth-warning, ping] }, periodSeconds: 5 }
           resources: { requests: { cpu: 50m, memory: 64Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes: [{ name: data, emptyDir: {} }]
 ---
 apiVersion: v1
 kind: Service
@@ -109,14 +119,16 @@ spec:
   template:
     metadata: { labels: { app: edge } }
     spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, fsGroup: 101, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: nginx
           image: nginxinc/nginx-unprivileged:1.29-alpine
           ports: [{ containerPort: 8080 }]
           readinessProbe: { tcpSocket: { port: 8080 }, periodSeconds: 5 }
           resources: { requests: { cpu: 50m, memory: 32Mi } }
-          volumeMounts: [{ name: conf, mountPath: /etc/nginx/conf.d }]
-      volumes: [{ name: conf, configMap: { name: edge } }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: conf, mountPath: /etc/nginx/conf.d }, { name: tmp, mountPath: /tmp }]
+      volumes: [{ name: conf, configMap: { name: edge } }, { name: tmp, emptyDir: {} }]
 ---
 apiVersion: v1
 kind: Service
