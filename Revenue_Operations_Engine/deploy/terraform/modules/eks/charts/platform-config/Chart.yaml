@@ -1,0 +1,9 @@
+# Installed by Terraform (modules/eks/addons.tf, helm_release.platform_config). Do not install by hand.
+# Holds the cluster objects that depend on CRDs from other charts (Karpenter, External Secrets), so
+# they can be applied in the same `terraform apply` that installs those CRDs.
+apiVersion: v2
+name: revops-platform-config
+description: Karpenter NodePool/EC2NodeClass, ClusterSecretStore and deployer RBAC for the Revenue Operations Engine cluster
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

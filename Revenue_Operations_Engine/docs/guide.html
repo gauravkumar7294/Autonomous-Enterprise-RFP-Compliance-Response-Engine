@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RevOps Engine guide</title>
+<meta name="claude:search" content="Project guide for an autonomous multi-channel sales and revenue operations engine built in TypeScript with n8n, PostgreSQL, Claude, WhatsApp, HubSpot and Cal.com. Shows the architecture diagram, how leads are scored and routed, how replies are classified and meetings booked, the safety guardrails, API endpoints, n8n workflows, setup steps and test results. Dark blue technical handbook with diagrams and tables.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0f2f52;--line:#24496f;--ink:#f3f8ff;--mute:#a9c3dc;--sky:#8fd3ff;--pink:#ff5c8a}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.band>*{max-width:1240px;margin-inline:auto}
+.alt{background:var(--bg2)}
+h1{font-weight:300;font-size:clamp(36px,5.5vw,56px);line-height:1.05;margin:0 0 14px}
+h2{font-weight:600;font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0 0 8px}
+h3{font-weight:600;font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+.lead{font-size:clamp(17px,1.6vw,20px);color:var(--mute);max-width:64ch}
+.mute{color:var(--mute)}
+a{color:var(--sky)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;color:var(--sky);overflow-wrap:anywhere}
+pre{background:#061a2e;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;margin:0;font:14px/1.6 ui-monospace,Consolas,monospace;color:var(--ink)}
+.scroll{overflow-x:auto}
+nav{position:sticky;top:0;z-index:5;background:rgba(10,37,64,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;max-width:1240px;margin:auto;padding:8px max(5vw,16px)}
+nav a{flex:none;padding:10px 12px;border-radius:6px;text-decoration:none;color:var(--mute);font-size:15px}
+nav a:hover,nav a:focus-visible{color:var(--ink);background:var(--bg2);outline:none}
+figure{margin:22px 0 0}
+figcaption{color:var(--mute);font-size:14px;margin-top:10px}
+svg.dia{width:100%;height:auto;display:block;color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:26px}
+.kpis div{background:var(--bg);padding:16px 18px}
+.kpis b{display:block;font-size:clamp(28px,3.4vw,40px);font-weight:300;line-height:1.1;color:var(--sky)}
+.kpis span{color:var(--mute);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;margin-top:20px}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:18px}
+.alt .card{background:var(--bg)}
+.band:not(.alt) .card{background:var(--bg2)}
+.tier{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.tier b{font-size:28px;font-weight:300;color:var(--sky)}
+.hot b{color:var(--pink)}
+.steps{list-style:none;padding:0;margin:20px 0 0;counter-reset:s;display:grid;gap:10px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:start;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.steps li::before{content:counter(s);width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--sky);color:#0a2540;font-weight:700}
+.steps li.stop::before{background:var(--pink);color:#fff}
+.steps b{display:block}
+table{width:100%;border-collapse:collapse;margin-top:16px;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--mute);border-bottom:1px solid var(--line);padding:8px 10px}
+td{border-bottom:1px solid var(--line);padding:10px;vertical-align:top}
+td:first-child{white-space:nowrap}
+.tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:99px;background:#163b63;color:var(--sky);white-space:nowrap}
+.tag.p{background:#4a1830;color:#ffb3c8}
+.bars{display:grid;gap:10px;margin-top:18px}
+.bar{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr) 44px;gap:12px;align-items:center;font-size:15px}
+.bar i{display:block;height:14px;border-radius:3px;background:var(--sky)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.copyrow{display:flex;justify-content:space-between;align-items:center;margin:18px 0 6px;gap:10px}
+button{font:inherit;font-size:14px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.warn{border-left:3px solid var(--pink);padding:12px 16px;background:#2a1530;border-radius:0 8px 8px 0;margin-top:14px}
+@media(max-width:600px){table{font-size:13px}td:first-child{white-space:normal}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.bar{grid-template-columns:minmax(0,1fr) 44px}.bar i{grid-column:1/-1;grid-row:2}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+  <div>
+    <h1>Revenue Operations Engine</h1>
+    <p class="lead">A lead fills in a form; minutes later they have a personalised WhatsApp or email, their reply is understood, and a meeting lands on the team's Cal.com calendar, with HubSpot updated at every step. n8n handles triggers and waits; a TypeScript engine handles the AI reasoning, memory and safety rules.</p>
+    <figure>
+      <svg class="dia" viewBox="0 0 1000 470" role="img" aria-label="Architecture: events arrive at n8n, which calls the TypeScript engine; the engine stores state in PostgreSQL and calls Claude, enrichment, HubSpot, WhatsApp, email, Cal.com and Slack.">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+          <marker id="arp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff5c8a"/></marker>
+        </defs>
+        <g font-family="Hanken Grotesk, system-ui, sans-serif" font-size="13" fill="currentColor">
+          <!-- triggers -->
+          <text x="20" y="28" fill="#a9c3dc" font-size="12">EVENTS IN</text>
+          <g stroke="#24496f" fill="#0f2f52">
+            <rect x="20" y="44" width="160" height="46" rx="8"/><rect x="20" y="104" width="160" height="46" rx="8"/>
+            <rect x="20" y="164" width="160" height="46" rx="8"/><rect x="20" y="224" width="160" height="46" rx="8"/>
+          </g>
+          <text x="100" y="72" text-anchor="middle">Lead form / CSV</text>
+          <text x="100" y="132" text-anchor="middle">WhatsApp reply</text>
+          <text x="100" y="192" text-anchor="middle">Email reply</text>
+          <text x="100" y="252" text-anchor="middle">Cal.com booking</text>
+          <!-- n8n -->
+          <rect x="240" y="44" width="170" height="226" rx="10" fill="#0f2f52" stroke="#8fd3ff"/>
+          <text x="325" y="72" text-anchor="middle" font-weight="700" font-size="15">n8n</text>
+          <text x="325" y="104" text-anchor="middle" fill="#a9c3dc">01 lead trigger</text>
+          <text x="325" y="134" text-anchor="middle" fill="#a9c3dc">02 email drip + waits</text>
+          <text x="325" y="164" text-anchor="middle" fill="#a9c3dc">03 reply handler</text>
+          <text x="325" y="194" text-anchor="middle" fill="#a9c3dc">04 booking sync</text>
+          <text x="325" y="240" text-anchor="middle" font-size="12" fill="#a9c3dc">triggers, delays, retries</text>
+          <g stroke="currentColor" stroke-width="1.4" marker-end="url(#ar)">
+            <line x1="180" y1="67" x2="236" y2="100"/><line x1="180" y1="127" x2="236" y2="150"/>
+            <line x1="180" y1="187" x2="236" y2="170"/><line x1="180" y1="247" x2="236" y2="200"/>
+          </g>
+          <!-- engine -->
+          <rect x="470" y="30" width="250" height="254" rx="10" fill="#123a63" stroke="#8fd3ff" stroke-width="2"/>
+          <text x="595" y="58" text-anchor="middle" font-weight="700" font-size="15">TypeScript engine</text>
+          <text x="595" y="76" text-anchor="middle" font-size="12" fill="#a9c3dc">Fastify · Zod · state + reasoning</text>
+          <g fill="#0a2540" stroke="#24496f">
+            <rect x="488" y="90" width="214" height="30" rx="6"/><rect x="488" y="126" width="214" height="30" rx="6"/>
+            <rect x="488" y="162" width="214" height="30" rx="6"/><rect x="488" y="198" width="214" height="30" rx="6"/>
+          </g>
+          <text x="595" y="110" text-anchor="middle">Enrichment + ICP scorer</text>
+          <text x="595" y="146" text-anchor="middle">Copywriter</text>
+          <text x="595" y="182" text-anchor="middle">Reply classifier + scheduler</text>
+          <text x="595" y="218" text-anchor="middle">Opt-out · HITL · output guard</text>
+          <rect x="488" y="238" width="214" height="30" rx="6" fill="#3a1a33" stroke="#ff5c8a"/>
+          <text x="595" y="258" text-anchor="middle" fill="#ffb3c8">Idempotency keys</text>
+          <line x1="410" y1="157" x2="466" y2="157" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+          <text x="438" y="148" text-anchor="middle" font-size="12" fill="#a9c3dc">HTTP</text>
+          <!-- postgres -->
+          <g transform="translate(520 340)">
+            <ellipse cx="75" cy="10" rx="75" ry="12" fill="#0f2f52" stroke="#8fd3ff"/>
+            <path d="M0,10 v62 a75,12 0 0 0 150,0 v-62" fill="#0f2f52" stroke="#8fd3ff"/>
+            <ellipse cx="75" cy="10" rx="75" ry="12" fill="#123a63" stroke="#8fd3ff"/>
+            <text x="75" y="44" text-anchor="middle" font-weight="700">PostgreSQL</text>
+            <text x="75" y="62" text-anchor="middle" font-size="12" fill="#a9c3dc">leads · messages · bookings</text>
+          </g>
+          <line x1="595" y1="284" x2="595" y2="324" stroke="currentColor" stroke-width="1.6" marker-start="url(#ar)" marker-end="url(#ar)"/>
+          <text x="604" y="310" font-size="12" fill="#a9c3dc">conversation memory</text>
+          <!-- providers -->
+          <text x="800" y="28" fill="#a9c3dc" font-size="12">SERVICES CALLED</text>
+          <g stroke="#24496f" fill="#0f2f52">
+            <rect x="800" y="40" width="180" height="34" rx="7"/><rect x="800" y="82" width="180" height="34" rx="7"/>
+            <rect x="800" y="124" width="180" height="34" rx="7"/><rect x="800" y="166" width="180" height="34" rx="7"/>
+            <rect x="800" y="208" width="180" height="34" rx="7"/><rect x="800" y="250" width="180" height="34" rx="7"/>
+          </g>
+          <rect x="800" y="292" width="180" height="34" rx="7" fill="#3a1a33" stroke="#ff5c8a"/>
+          <text x="890" y="62" text-anchor="middle">Claude (structured JSON)</text>
+          <text x="890" y="104" text-anchor="middle">Apollo + Perplexity</text>
+          <text x="890" y="146" text-anchor="middle">HubSpot CRM</text>
+          <text x="890" y="188" text-anchor="middle">WhatsApp (Twilio)</text>
+          <text x="890" y="230" text-anchor="middle">Email (Resend)</text>
+          <text x="890" y="272" text-anchor="middle">Cal.com API v2</text>
+          <text x="890" y="314" text-anchor="middle" fill="#ffb3c8">Slack approval card</text>
+          <g stroke="currentColor" stroke-width="1.2" marker-end="url(#ar)">
+            <line x1="720" y1="110" x2="796" y2="57"/><line x1="720" y1="110" x2="796" y2="99"/>
+            <line x1="720" y1="146" x2="796" y2="141"/><line x1="720" y1="160" x2="796" y2="183"/>
+            <line x1="720" y1="170" x2="796" y2="225"/><line x1="720" y1="182" x2="796" y2="267"/>
+          </g>
+          <line x1="720" y1="218" x2="796" y2="305" stroke="#ff5c8a" stroke-width="1.6" marker-end="url(#arp)"/>
+          <text x="745" y="290" fill="#ffb3c8" font-size="12" text-anchor="end">pause</text>
+          <!-- slack back -->
+          <path d="M890,326 C890,440 330,440 330,276" fill="none" stroke="#ff5c8a" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arp)"/>
+          <text x="210" y="420" fill="#ffb3c8" font-size="12">rep clicks Approve → reply sent as HUMAN</text>
+        </g>
+      </svg>
+      <figcaption>n8n only moves events and waits; every decision, message and booking goes through the engine, which keeps the full conversation in PostgreSQL. Anything risky pauses automation and goes to a sales rep in Slack.</figcaption>
+    </figure>
+    <div class="kpis">
+      <div><b>62/62</b><span>automated tests passing</span></div>
+      <div><b>3 tiers</b><span>WhatsApp · email sequence · nurture</span></div>
+      <div><b>0 keys</b><span>needed to run the demo</span></div>
+      <div><b>4</b><span>n8n workflows, auto-imported</span></div>
+    </div>
+  </div>
+</header>
+
+<nav aria-label="Sections"><div class="scroll">
+  <a href="#routing">Lead routing</a><a href="#replies">Reply handling</a><a href="#guardrails">Guardrails</a><a href="#run">Run it</a><a href="#keys">API keys</a><a href="#api">Endpoints</a><a href="#n8n">n8n</a><a href="#data">Database</a><a href="#files">Folders</a><a href="#tests">Tests</a><a href="#notes">Not yet verified</a>
+</div></nav>
+
+<section class="band alt" id="routing">
+  <div>
+    <h2>Every lead is scored 0–100 and sent down one of three channels</h2>
+    <p class="mute">The ICP scorer rates industry (25), company size (25), buyer seniority (25), tech stack (15) and buying signals in the news (10). Code, not the model, turns the score into a tier, so routing stays predictable and adjustable in <code>.env</code>.</p>
+    <div class="grid">
+      <div class="card hot"><div class="tier"><b>≥ 80</b><span>Tier 1 · Hot</span></div><p>Instant 2-sentence WhatsApp opener based on their news, plus a high-priority HubSpot deal. No phone number? They get the email sequence instead.</p><p class="mute">Demo: Maya Chen, VP of Sales at a 240-person SaaS company just after a Series B. Score 100.</p></div>
+      <div class="card"><div class="tier"><b>50–79</b><span>Tier 2 · Warm</span></div><p>3-step email sequence. n8n waits 72h, then 96h between steps, and only sends inside the prospect's own business hours. Any reply stops it.</p><p class="mute">Demo: Ravi Patel, RevOps manager at an 85-person fintech. Score 79.</p></div>
+      <div class="card"><div class="tier"><b>&lt; 50</b><span>Tier 3 · Nurture</span></div><p>No outreach. Tagged in HubSpot for the low-touch newsletter.</p><p class="mute">Demo: a program coordinator at a 9,000-person government agency. Score 10.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="replies">
+  <div>
+    <h2>Replies run through safety checks before any AI-written answer goes out</h2>
+    <p class="mute">Each step can end the flow. The engine reads the whole thread from PostgreSQL, so the classifier sees context, not just the last line.</p>
+    <ol class="steps">
+      <li class="stop"><div><b>Opt-out check (no AI)</b>"STOP", "unsubscribe", "don't contact me"… → every conversation paused, lead marked UNSUBSCRIBED, drip halted, nothing sent back.</div></li>
+      <li class="stop"><div><b>Human-owned thread?</b>If a rep has taken over, the message is saved and the rep is pinged. No auto-reply.</div></li>
+      <li><div><b>Slot pick</b>If we just offered numbered times and they answer "2", that slot is re-checked live and booked straight away.</div></li>
+      <li><div><b>Classify intent</b>BOOKING_INTENT · PRICING_INQUIRY · OBJECTION · UNSUBSCRIBE · QUESTION · OTHER, with a confidence score and any requested time ("Thursday afternoon").</div></li>
+      <li class="stop"><div><b>Human-review gate</b>Enterprise or custom pricing, discounts, contracts or legal, security reviews, anger or confusion, or confidence below 0.80 → automation paused, HubSpot set to NEEDS_HUMAN_REVIEW, Slack card with a drafted reply and Approve / Reject buttons.</div></li>
+      <li><div><b>Act</b>Booking: the requested time is resolved in the <em>prospect's</em> timezone and checked against Cal.com. Free exact time → booked with a video link. A range → 3 real options. Pricing → the pricing page plus a call link. Objection → polite reply, lead moved to nurture.</div></li>
+      <li class="stop"><div><b>Output guard</b>Every AI-written message is checked for prices, discounts, unapproved links, leftover placeholders and length. If it fails, it goes to a human instead of being sent.</div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band alt" id="guardrails">
+  <div>
+    <h2>Seven safeguards, each covered by a test</h2>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Safeguard</th><th>What it prevents</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td>Hard-stop opt-out</td><td>Messaging anyone who said stop. Runs before the model; the AI cannot override it.</td><td><code>guardrails/optOut.ts</code></td></tr>
+        <tr><td>Idempotency keys</td><td>Double WhatsApp messages or double bookings when Twilio, Cal.com or n8n retry a webhook. Retries get the first result back.</td><td><code>guardrails/idempotency.ts</code></td></tr>
+        <tr><td>Timezone-aware scheduling</td><td>"Thursday 3pm" being read in the wrong timezone. Handles daylight saving; never offers a slot within the next hour.</td><td><code>agents/scheduler.ts</code></td></tr>
+        <tr><td>Confidence-based HITL</td><td>Auto-answering pricing negotiations, legal terms or replies the model isn't sure about.</td><td><code>guardrails/hitlPolicy.ts</code></td></tr>
+        <tr><td>Output guard</td><td>AI-made-up prices, discounts or links reaching a prospect.</td><td><code>guardrails/outputGuard.ts</code></td></tr>
+        <tr><td>Fail closed</td><td>Guessing when Claude is down: the reply goes to a human. Scoring and copywriting fall back to rule-based versions.</td><td><code>agents/replyClassifier.ts</code></td></tr>
+        <tr><td>Signed webhooks</td><td>Forged requests. Twilio (HMAC-SHA1), Cal.com (HMAC-SHA256 over the raw body) and Slack (v0, rejected after 5 minutes) are verified; n8n uses an API key.</td><td><code>app.ts</code></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band" id="run">
+  <div>
+    <h2>Run it in two minutes, with no API keys</h2>
+    <p class="mute">Every integration has a built-in mock that switches to the real API as soon as its key is set, so you can add keys one at a time.</p>
+    <div class="copyrow"><h3>Local demo and tests</h3><button type="button" data-copy="c1">Copy</button></div>
+<pre id="c1">cd Revenue_Operations_Engine/backend
+npm install
+npm test            # 62 tests: scoring, booking, guardrails, HTTP, Postgres SQL
+npm run demo        # full story in the terminal: score → route → reply → book → STOP
+npm run demo -- --live   # same, using Claude (needs ANTHROPIC_API_KEY with credits)</pre>
+    <div class="copyrow"><h3>Full stack: Postgres + engine + n8n (needs Docker Desktop)</h3><button type="button" data-copy="c2">Copy</button></div>
+<pre id="c2">cd Revenue_Operations_Engine
+cp .env.example .env        # fill in only the keys you have
+docker compose up -d --build
+# engine  http://localhost:8000/healthz   (shows which services are live or mock)
+# n8n     http://localhost:5678           (the 4 workflows are imported automatically)</pre>
+    <div class="copyrow"><h3>Try it by hand</h3><button type="button" data-copy="c3">Copy</button></div>
+<pre id="c3">curl -X POST localhost:8000/leads/ingest -H "content-type: application/json" \
+  -H "x-api-key: local-dev-internal-key" \
+  -d '{"lead":{"email":"maya@acmecloud.io","phone":"+447700900123","fullName":"Maya Chen","title":"VP of Sales","companyName":"AcmeCloud","companyDomain":"acmecloud.io","timezone":"Europe/London"}}'
+
+curl -X POST localhost:8000/webhooks/inbound-reply -H "content-type: application/json" \
+  -H "x-api-key: local-dev-internal-key" \
+  -d '{"channel":"WHATSAPP","providerMessageId":"SM1","from":"whatsapp:+447700900123","body":"Can we chat Thursday afternoon?"}'
+
+curl localhost:8000/dev/outbox     # everything the mock services "sent"</pre>
+  </div>
+</section>
+
+<section class="band alt" id="keys">
+  <div>
+    <h2>Add keys one at a time; each turns one mock into the real service</h2>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Service</th><th>Keys in .env</th><th>Without them</th><th>Setup note</th></tr></thead>
+      <tbody>
+        <tr><td>Claude</td><td><code>ANTHROPIC_API_KEY</code></td><td>Rule-based scoring, templates, keyword classifier</td><td>Default model <code>claude-sonnet-5-5</code>; change with <code>LLM_MODEL</code></td></tr>
+        <tr><td>Apollo</td><td><code>APOLLO_API_KEY</code></td><td>Sample company data</td><td>People Enrichment (match) endpoint</td></tr>
+        <tr><td>Perplexity</td><td><code>PERPLEXITY_API_KEY</code></td><td>Sample news</td><td>Sonar model, last 6 months of news</td></tr>
+        <tr><td>HubSpot</td><td><code>HUBSPOT_ACCESS_TOKEN</code></td><td>In-memory CRM</td><td>Create contact properties <code>revops_status</code>, <code>revops_icp_score</code>, <code>revops_tier</code> once</td></tr>
+        <tr><td>WhatsApp</td><td><code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, <code>TWILIO_TEMPLATE_SID</code></td><td>Logged, not sent</td><td>First message must be an approved template; replies inside 24h are free text</td></tr>
+        <tr><td>Email</td><td><code>RESEND_API_KEY</code>, <code>EMAIL_FROM</code></td><td>Logged, not sent</td><td>Verify your sending domain in Resend</td></tr>
+        <tr><td>Cal.com</td><td><code>CALCOM_API_KEY</code>, <code>CALCOM_EVENT_TYPE_ID</code></td><td>Simulated team calendar</td><td>Use a round-robin team event type; Cal.com handles who is free</td></tr>
+        <tr><td>Slack</td><td><code>SLACK_BOT_TOKEN</code>, <code>SLACK_SIGNING_SECRET</code></td><td>Cards logged</td><td>Enable Interactivity, request URL <code>/hitl/slack-actions</code></td></tr>
+      </tbody>
+    </table></div>
+    <p class="mute" style="margin-top:14px"><code>OUTBOUND_ENABLED=false</code> is a kill switch: drafts are still written and stored, but nothing goes out on WhatsApp or email.</p>
+  </div>
+</section>
+
+<section class="band" id="api">
+  <div>
+    <h2>Endpoints</h2>
+    <p class="mute">Internal endpoints need the <code>x-api-key</code> header (the value of <code>INTERNAL_API_KEY</code>). Provider webhooks are verified by signature instead.</p>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Endpoint</th><th>Called by</th><th>Does</th></tr></thead>
+      <tbody id="api-rows"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band alt" id="n8n">
+  <div>
+    <h2>n8n workflows</h2>
+    <p class="mute">In <code>n8n_workflows/</code>; regenerate with <code>node scripts/build-n8n-workflows.mjs</code>. They read <code>REVOPS_API_URL</code>, <code>REVOPS_API_KEY</code> and <code>N8N_INTERNAL_URL</code> from the environment (set by docker compose).</p>
+    <div class="grid" id="wf"></div>
+  </div>
+</section>
+
+<section class="band" id="data">
+  <div>
+    <h2>Database: five core tables plus two safety tables</h2>
+    <div class="grid" id="tables"></div>
+  </div>
+</section>
+
+<section class="band alt" id="files">
+  <div>
+    <h2>Folder structure</h2>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Path</th><th>What's inside</th></tr></thead>
+      <tbody id="file-rows"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band" id="tests">
+  <div>
+    <h2>All 62 tests pass</h2>
+    <p class="mute">Run on 22 Dec 2026 with <code>npm test</code>, plus a clean TypeScript typecheck. Tests use a fixed clock (Mon 4 Jan 2027, 10:00 New York) so timezone cases are repeatable.</p>
+    <div class="bars" id="bars"></div>
+  </div>
+</section>
+
+<section class="band alt" id="notes">
+  <div>
+    <h2>Not yet verified</h2>
+    <div class="warn"><b>Real API calls.</b> Each client follows the provider's documented API (Cal.com v2 endpoints and version headers checked against current docs), but none has run against a live account. Test each one with its key before going live.</div>
+    <div class="warn"><b>Docker and n8n import.</b> Docker Desktop isn't installed on this machine, so <code>docker compose up</code> and the n8n auto-import haven't run. The compose file is valid and the PostgreSQL SQL was tested in-process with PGlite (real Postgres compiled to WebAssembly).</div>
+    <div class="warn"><b>Claude.</b> The <code>ANTHROPIC_API_KEY</code> found in this environment belongs to an account with no credits, so the Claude path was only exercised through its fallbacks. Add credits, then run <code>npm run demo -- --live</code>.</div>
+  </div>
+</section>
+
+<script>
+{
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const api = [
+    ["GET /healthz", "Anyone", "Status, model in use, and which services are live or mock"],
+    ["POST /leads/ingest", "n8n 01", "Dedupe → HubSpot → enrich → score → route. Returns nextAction for the n8n switch"],
+    ["POST /leads/batch", "You / n8n", "Same for up to 500 leads (a parsed CSV); per-row results"],
+    ["GET /leads, GET /leads/:id", "You", "Lists leads; one lead with research, every message and bookings"],
+    ["POST /sequences/:leadId/advance", "n8n 02", "Sends the next email, or says WAIT_UNTIL / STOP"],
+    ["POST /webhooks/inbound-reply", "n8n 03", "Normalised WhatsApp or email reply → the reply flow above"],
+    ["POST /webhooks/twilio", "Twilio directly", "Same, with Twilio signature check"],
+    ["POST /webhooks/calcom", "Cal.com or n8n 04", "Booking created / rescheduled / cancelled → lead, HubSpot, Slack"],
+    ["GET /hitl/tasks", "You", "Human review queue"],
+    ["POST /hitl/approve-reply", "You / dashboard", "Approve (optionally edited) or reject; optionally resume automation"],
+    ["POST /hitl/slack-actions", "Slack buttons", "One-click approve or reject from the Slack card"],
+    ["GET /dev/outbox", "You (not in production)", "Everything the mock services received"],
+  ];
+  document.getElementById("api-rows").innerHTML = api.map(r => `<tr><td><code>${esc(r[0])}</code></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("");
+
+  const wf = [
+    ["01 · Inbound lead trigger", "Form webhook → engine ingest → switch: start email sequence, WhatsApp already sent, nurture, or duplicate."],
+    ["02 · Email drip scheduler", "Loop: advance → SENT waits 72h/96h, WAIT_UNTIL waits for the prospect's business hours, STOP ends. Waits survive restarts."],
+    ["03 · Reply handler", "Twilio WhatsApp webhook (basic auth) and an inbound-email webhook, each normalised in a Code node, then sent to the reply router."],
+    ["04 · Cal.com booking sync", "Cal.com webhook → engine. Catches bookings made straight from the link, reschedules and cancellations."],
+  ];
+  document.getElementById("wf").innerHTML = wf.map(w => `<div class="card"><h3>${esc(w[0])}</h3><p class="mute">${esc(w[1])}</p></div>`).join("");
+
+  const tables = [
+    ["leads", "email, phone (both unique), name, title, company, timezone, icp_score, tier, HubSpot contact and deal ids, status, sequence_step"],
+    ["enrichment_profiles", "industry, employee_count, funding_stage, seniority, tech_stack, recent_news_summary, pain_points, sources"],
+    ["conversations", "one per lead per channel (WhatsApp / email), ai_paused, paused_reason, last_intent"],
+    ["messages", "sender (agent / prospect / human), content, metadata: prompt version, model, confidence, offered slots"],
+    ["bookings", "Cal.com booking uid (unique), start, end, meeting link, status"],
+    ["hitl_tasks", "reason, intent, confidence, drafted reply, pending / approved / rejected, reviewer"],
+    ["idempotency_keys", "first-delivery claim and stored result for every webhook and send"],
+  ];
+  document.getElementById("tables").innerHTML = tables.map((t, i) => `<div class="card"><h3><code>${esc(t[0])}</code>${i > 4 ? ' <span class="tag p">safety</span>' : ''}</h3><p class="mute">${esc(t[1])}</p></div>`).join("");
+
+  const files = [
+    ["docker-compose.yml", "Postgres, engine, n8n, plus a one-shot job that imports the workflows"],
+    [".env.example", "Every setting, with what happens when a key is empty"],
+    ["n8n_workflows/", "The 4 importable workflows"],
+    ["scripts/build-n8n-workflows.mjs", "Generates the workflow JSON"],
+    ["backend/src/main.ts, app.ts", "Server start-up; HTTP routes, auth and signature checks"],
+    ["backend/src/pipeline/engine.ts", "The orchestrator: ingest, sequence, replies, booking, Cal.com sync, approvals"],
+    ["backend/src/agents/", "Enrichment, ICP scorer, copywriter, reply classifier, scheduler"],
+    ["backend/src/prompts/", "Versioned system prompts (the version is saved with every message)"],
+    ["backend/src/guardrails/", "Opt-out, human-review rules, output guard, idempotency"],
+    ["backend/src/services/", "Apollo, Perplexity, HubSpot, Twilio, Resend, Cal.com, Slack: a real client and a mock for each"],
+    ["backend/src/db/", "Store interface, PostgreSQL and in-memory versions, migrations"],
+    ["backend/src/schemas/", "Zod contracts for requests and for the JSON Claude must return"],
+    ["backend/src/scripts/demo.ts", "The terminal demo"],
+    ["docs/guide.html", "This page"],
+  ];
+  document.getElementById("file-rows").innerHTML = files.map(f => `<tr><td><code>${esc(f[0])}</code></td><td>${esc(f[1])}</td></tr>`).join("");
+
+  const tests = [
+    ["Guardrails and replies", 24], ["Cal.com booking and timezones", 15], ["ICP scoring and routing", 10], ["HTTP, auth and signatures", 8], ["PostgreSQL store (PGlite)", 5],
+  ];
+  const max = Math.max(...tests.map(t => t[1]));
+  document.getElementById("bars").innerHTML = tests.map(t => `<div class="bar"><span>${esc(t[0])}</span><i style="width:${(t[1] / max) * 100}%"></i><span>${t[1]}</span></div>`).join("");
+
+  document.querySelectorAll("button[data-copy]").forEach(b => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent); b.textContent = "Copied"; }
+    catch { b.textContent = "Select and copy"; }
+    setTimeout(() => (b.textContent = "Copy"), 1600);
+  }));
+}
+</script>
+</body>
+</html>

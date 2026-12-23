@@ -1,0 +1,73 @@
+# Alert rules for the Revenue Operations Engine, in plain Prometheus rule-file format.
+# Used as-is by the local Prometheus (deploy/monitoring/prometheus.yml) and copied into a
+# PrometheusRule `spec.groups` by the Helm chart.
+#
+# The only rule that depends on the scrape job name is RevOpsApiDown: it expects job="revops-api"
+# (the local scrape job; in Kubernetes give the ServiceMonitor jobLabel / relabeling that value).
+# Everything else uses the revops_* metric names exported by backend/src/core/metrics.ts.
+groups:
+  - name: revops-engine
+    rules:
+      - alert: RevOpsApiDown
+        expr: up{job="revops-api"} == 0 or absent(up{job="revops-api"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Revenue Operations Engine API is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} (job revops-api) for 2 minutes. Leads, replies and bookings are not being processed."
+
+      - alert: RevOpsHigh5xxRate
+        expr: |
+          sum(rate(revops_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(revops_http_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of API requests fail with 5xx"
+          description: "5xx ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: RevOpsHighLatencyP95
+        # Probes and /metrics are excluded; /leads/batch is excluded because it processes leads
+        # sequentially on purpose (rate-limited APIs) and is expected to take many seconds.
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, route) (rate(revops_http_request_duration_seconds_bucket{route!~"/metrics|/healthz|/readyz|/leads/batch"}[5m]))
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency above 1s on {{ $labels.route }}"
+          description: "p95 latency for {{ $labels.route }} is {{ $value | humanizeDuration }} (threshold 1s)."
+
+      - alert: RevOpsHitlBacklog
+        # max(): every API pod reports the same store-wide count.
+        expr: max(revops_hitl_tasks_pending) > 20
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 20 replies waiting for human review"
+          description: "{{ $value }} HITL tasks have been pending for over 30 minutes. Prospects are waiting for answers."
+
+      - alert: RevOpsLlmDegraded
+        expr: |
+          sum(rate(revops_llm_calls_total{outcome=~"fallback|error"}[15m]))
+            / clamp_min(sum(rate(revops_llm_calls_total[15m])), 1e-9) > 0.25
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Over 25% of LLM calls fall back to heuristics or fail"
+          description: "{{ $value | humanizePercentage }} of LLM calls ended in fallback or error over 15 minutes. Agents are running on the offline heuristics; check the Anthropic API key, quota and status."
+
+      - alert: RevOpsDbPoolSaturated
+        expr: max by (instance, pool) (revops_db_pool_connections{state="waiting"}) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Requests are queueing for a {{ $labels.pool }} database connection"
+          description: "{{ $labels.instance }} has had clients waiting for a {{ $labels.pool }} connection for 5 minutes. Raise DB_POOL_MAX, add read replicas, or scale the database."

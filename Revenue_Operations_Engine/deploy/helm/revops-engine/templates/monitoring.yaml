@@ -1,0 +1,190 @@
+{{- $fullname := include "revops.fullname" . }}
+{{- $ns := .Release.Namespace }}
+{{- $m := .Values.monitoring }}
+{{- $cnpg := eq (include "revops.cnpg" .) "true" }}
+{{- if $m.serviceMonitor.enabled }}
+---
+# Scrapes /metrics on the API (revops_*) and n8n main/workers (n8n_*).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    {{- with $m.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [api, n8n, n8n-worker] }
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ $m.serviceMonitor.interval }}
+      # Same job name as local Prometheus (deploy/monitoring), so the Grafana dashboard works unchanged.
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_service_label_app_kubernetes_io_component]
+          regex: api
+          targetLabel: job
+          replacement: revops-api
+{{- if $cnpg }}
+{{- $cluster := include "revops.pgCluster" . }}
+---
+# CloudNativePG instance metrics (cnpg_*: replication lag, connections, WAL).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $cluster }}
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    {{- with $m.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: {{ $cluster }}
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics
+      interval: {{ $m.serviceMonitor.interval }}
+---
+# PgBouncer pooler metrics (cnpg_pgbouncer_*).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $cluster }}-poolers
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    {{- with $m.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchExpressions:
+      - { key: cnpg.io/poolerName, operator: In, values: [{{ $cluster }}-pooler-rw, {{ $cluster }}-pooler-ro] }
+  podMetricsEndpoints:
+    - port: metrics
+      interval: {{ $m.serviceMonitor.interval }}
+{{- end }}
+{{- end }}
+{{- if $m.prometheusRule.enabled }}
+{{- $a := $m.alerts }}
+{{- $sel := printf "namespace=\"%s\"" $ns }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    {{- with $m.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  groups:
+    - name: revops-engine.recording
+      rules:
+        - record: revops:http_requests:rate5m
+          expr: sum by (route, status) (rate(revops_http_requests_total{ {{- $sel -}} }[5m]))
+        # Probes, /metrics and /leads/batch (sequential on purpose) excluded - same as deploy/monitoring/alerts.yml.
+        - record: revops:http_latency_p95_by_route:5m
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le, route) (rate(revops_http_request_duration_seconds_bucket{ {{- $sel -}}, route!~"/metrics|/healthz|/readyz|/leads/batch"}[5m])))
+        - record: revops:llm_failure_ratio:15m
+          expr: |
+            sum(rate(revops_llm_calls_total{ {{- $sel -}}, outcome=~"error|fallback"}[15m]))
+              / clamp_min(sum(rate(revops_llm_calls_total{ {{- $sel -}} }[15m])), 1e-9)
+    - name: revops-engine.alerts
+      rules:
+        - alert: RevOpsApiDown
+          expr: sum(up{ {{- $sel -}}, service="{{ $fullname }}-api"}) == 0 or absent(up{ {{- $sel -}}, service="{{ $fullname }}-api"})
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: No RevOps API pod is being scraped successfully.
+            description: Every api target in {{ $ns }} is down. Check the deployment, /readyz and the database.
+        - alert: RevOpsHigh5xxRate
+          expr: |
+            sum(rate(revops_http_requests_total{ {{- $sel -}}, status=~"5.."}[5m]))
+              / clamp_min(sum(rate(revops_http_requests_total{ {{- $sel -}} }[5m])), 1e-9) > {{ $a.error5xxRatio }}
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: More than {{ mulf $a.error5xxRatio 100 }}% of API requests fail with 5xx.
+            description: '5xx ratio is {{ "{{" }} $value | humanizePercentage {{ "}}" }}.'
+        - alert: RevOpsHighLatencyP95
+          expr: revops:http_latency_p95_by_route:5m > {{ $a.p95LatencySeconds }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 'p95 latency above {{ $a.p95LatencySeconds }}s on {{ "{{" }} $labels.route {{ "}}" }}.'
+            description: 'p95 is {{ "{{" }} $value | printf "%.2f" {{ "}}" }}s. Check DB pool waits, pod CPU and whether the HPA is at max.'
+        - alert: RevOpsHitlBacklog
+          expr: max(revops_hitl_tasks_pending{ {{- $sel -}} }) > {{ $a.hitlBacklog }}
+          for: 30m
+          labels: { severity: warning }
+          annotations:
+            summary: More than {{ $a.hitlBacklog }} replies are waiting for human review.
+            description: '{{ "{{" }} $value {{ "}}" }} HITL tasks pending for 30 minutes. Leads are waiting on the sales team in Slack.'
+        - alert: RevOpsLlmDegraded
+          expr: revops:llm_failure_ratio:15m > {{ $a.llmFailureRatio }}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Over {{ mulf $a.llmFailureRatio 100 }}% of LLM calls errored or fell back to heuristics.
+            description: 'Ratio {{ "{{" }} $value | humanizePercentage {{ "}}" }}. Check ANTHROPIC_API_KEY, rate limits and provider status.'
+        - alert: RevOpsDbPoolSaturated
+          expr: max by (pod, pool) (revops_db_pool_connections{ {{- $sel -}}, state="waiting"}) > 0
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: 'API pod {{ "{{" }} $labels.pod {{ "}}" }} has queries waiting for a {{ "{{" }} $labels.pool {{ "}}" }} DB connection.'
+            description: Raise DB_POOL_MAX (within the pooler/DB budget) or let the HPA add pods.
+        - alert: RevOpsHpaAtMaxReplicas
+          expr: |
+            kube_horizontalpodautoscaler_status_current_replicas{ {{- $sel -}} }
+              >= kube_horizontalpodautoscaler_spec_max_replicas{ {{- $sel -}} }
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ "{{" }} $labels.horizontalpodautoscaler {{ "}}" }} has been at max replicas for 15 minutes.'
+            description: Raise maxReplicas and check Karpenter node capacity, or requests will start to queue.
+        {{- if .Values.n8n.enabled }}
+        - alert: RevOpsN8nQueueBacklog
+          expr: max(n8n_scaling_mode_queue_jobs_waiting{ {{- $sel -}} }) > 100
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: More than 100 n8n executions have been waiting for 15 minutes.
+            description: n8n workers are not keeping up. Check worker replicas (KEDA/HPA) and worker logs.
+        {{- end }}
+        {{- if $cnpg }}
+        - alert: RevOpsPostgresReplicaLag
+          expr: max by (pod) (cnpg_pg_replication_lag{ {{- $sel -}} }) > {{ $a.replicaLagSeconds }}
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Postgres replica {{ "{{" }} $labels.pod {{ "}}" }} is more than {{ $a.replicaLagSeconds }}s behind the primary.'
+            description: Reads via DATABASE_READ_URL may be stale. Check replica disk/CPU and WAL volume.
+        - alert: RevOpsPostgresInstanceDown
+          expr: count(cnpg_collector_up{ {{- $sel -}} } == 1) < {{ .Values.database.cnpg.instances }}
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: Fewer than {{ .Values.database.cnpg.instances }} Postgres instances are up.
+            description: Check `kubectl cnpg status {{ include "revops.pgCluster" . }} -n {{ $ns }}`.
+        {{- end }}
+{{- end }}
+{{- if $m.grafanaDashboard.enabled }}
+---
+# Picked up by the Grafana sidecar of kube-prometheus-stack (label grafana_dashboard=1).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-dashboard
+  namespace: {{ $m.grafanaDashboard.namespace | default $ns }}
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: RevOps
+data:
+  revops-engine.json: |-
+{{ .Files.Get "files/grafana-dashboard.json" | indent 4 }}
+{{- end }}

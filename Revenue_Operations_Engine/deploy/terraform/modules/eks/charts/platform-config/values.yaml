@@ -1,0 +1,14 @@
+# Every value is overwritten by Terraform (modules/eks/addons.tf). Defaults exist only for `helm lint`.
+clusterName: revops-staging
+region: us-east-1
+appNamespace: revops
+deployerGroup: revops-deployers
+
+karpenter:
+  nodeRoleName: revops-staging-karpenter-node
+  amiAlias: al2023@latest
+  capacityTypes: ["spot", "on-demand"]
+  instanceCategories: ["c", "m", "r"]
+  cpuLimit: 64
+  memoryLimit: 256Gi
+  tags: {}

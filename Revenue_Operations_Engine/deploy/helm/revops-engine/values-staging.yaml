@@ -1,0 +1,77 @@
+# Staging: same shape as production, smaller and cheaper. Every change deploys here first.
+#   helm upgrade --install revops deploy/helm/revops-engine -n revops --create-namespace \
+#     -f deploy/helm/revops-engine/values-staging.yaml \
+#     --set image.registry=$ECR_REGISTRY --set image.tag=$GIT_SHA \
+#     --set ingress.alb.certificateArn=$ACM_CERT_ARN \
+#     --set ingress.originVerifyHeader.value=$ORIGIN_VERIFY_SECRET \
+#     --set serviceAccount.annotations."eks\.amazonaws\.com/role-arn"=$APP_ROLE_ARN
+
+publicUrl: https://staging.revops.example.com
+n8nPublicUrl: https://n8n.staging.revops.example.com/
+
+env:
+  NODE_ENV: production
+  DB_POOL_MAX: "10"
+
+externalSecrets:
+  enabled: true
+  remoteKey: revops/staging/app
+
+# Aurora PostgreSQL from Terraform (writer + reader endpoints in the secret).
+database:
+  mode: external
+
+api:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 65
+    targetMemoryUtilizationPercentage: 80
+    requestsPerSecond: { enabled: true, targetAverageValue: "50" }
+    scaleDownStabilizationSeconds: 300
+
+web:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 65
+    scaleDownStabilizationSeconds: 300
+
+n8n:
+  webhook:
+    autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+
+keda:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 4
+
+ingress:
+  enabled: true
+  className: alb
+  host: staging.revops.example.com
+  n8nHost: n8n.staging.revops.example.com
+  exposeN8nEditor: true
+  alb:
+    groupName: revops
+    certificateArn: ""        # --set ingress.alb.certificateArn=$ACM_CERT_ARN
+  originVerifyHeader:
+    enabled: true
+    value: ""                 # --set ingress.originVerifyHeader.value=$ORIGIN_VERIFY_SECRET
+
+networkPolicy:
+  enabled: true
+  vpcCidr: 10.20.0.0/16
+
+monitoring:
+  serviceMonitor: { enabled: true }
+  prometheusRule: { enabled: true }
+  grafanaDashboard: { enabled: true }
+  alerts:
+    error5xxRatio: 0.10
+    p95LatencySeconds: 2
+    hitlBacklog: 20
+    llmFailureRatio: 0.25
+    replicaLagSeconds: 60

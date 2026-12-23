@@ -1,0 +1,116 @@
+# Production. Baseline 3 pods per web-facing component (one per availability zone); HPAs add pods
+# under load and Karpenter adds nodes for them, then both scale back when traffic falls.
+#   helm upgrade --install revops deploy/helm/revops-engine -n revops --create-namespace \
+#     -f deploy/helm/revops-engine/values-production.yaml \
+#     --set image.registry=$ECR_REGISTRY --set image.tag=$GIT_SHA \
+#     --set ingress.alb.certificateArn=$ACM_CERT_ARN \
+#     --set ingress.originVerifyHeader.value=$ORIGIN_VERIFY_SECRET \
+#     --set serviceAccount.annotations."eks\.amazonaws\.com/role-arn"=$APP_ROLE_ARN
+
+publicUrl: https://revops.example.com
+n8nPublicUrl: https://n8n.revops.example.com/
+
+env:
+  NODE_ENV: production
+  # Connection budget at max scale: 30 api pods x 10 (primary) = 300 client connections.
+  # Size the Aurora instance class (or the CNPG pooler) for that before raising it.
+  DB_POOL_MAX: "10"
+
+externalSecrets:
+  enabled: true
+  remoteKey: revops/production/app
+
+# Aurora PostgreSQL (Terraform): writer for DATABASE_URL, reader endpoint for DATABASE_READ_URL.
+# Aurora auto-scales its read replicas; the reader endpoint load-balances across them.
+# Alternative: mode cloudnative-pg (3 instances + PgBouncer poolers) - see values.yaml.
+database:
+  mode: external
+
+topologySpread:
+  enabled: true
+  whenUnsatisfiable: ScheduleAnyway
+
+api:
+  resources:
+    requests: { cpu: 500m, memory: 384Mi }
+    limits: { memory: 1Gi }
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 30
+    targetCPUUtilizationPercentage: 65
+    targetMemoryUtilizationPercentage: 80
+    requestsPerSecond: { enabled: true, targetAverageValue: "50" }
+    scaleDownStabilizationSeconds: 300
+
+web:
+  resources:
+    requests: { cpu: 250m, memory: 384Mi }
+    limits: { memory: 768Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 20
+    targetCPUUtilizationPercentage: 65
+    scaleDownStabilizationSeconds: 300
+
+n8n:
+  main:
+    resources:
+      requests: { cpu: 500m, memory: 1Gi }
+      limits: { memory: 2Gi }
+  webhook:
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 10, targetCPUUtilizationPercentage: 70 }
+  worker:
+    concurrency: 10
+    resources:
+      requests: { cpu: 500m, memory: 768Mi }
+      limits: { memory: 1536Mi }
+
+keda:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 20
+  listLength: "10"
+  pollingInterval: 10
+  cooldownPeriod: 300
+
+redis:
+  persistence: { enabled: true, size: 5Gi }
+
+ingress:
+  enabled: true
+  className: alb
+  host: revops.example.com
+  n8nHost: n8n.revops.example.com
+  # Editor stays private in production: kubectl -n revops port-forward svc/revops-n8n 5678
+  exposeN8nEditor: false
+  alb:
+    groupName: revops
+    certificateArn: ""        # --set ingress.alb.certificateArn=$ACM_CERT_ARN
+    deletionProtection: true
+  originVerifyHeader:
+    enabled: true
+    value: ""                 # --set ingress.originVerifyHeader.value=$ORIGIN_VERIFY_SECRET
+
+networkPolicy:
+  enabled: true
+  vpcCidr: 10.10.0.0/16
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+monitoring:
+  serviceMonitor: { enabled: true }
+  prometheusRule: { enabled: true }
+  grafanaDashboard: { enabled: true }
+  alerts:
+    error5xxRatio: 0.05
+    p95LatencySeconds: 1
+    hitlBacklog: 20
+    llmFailureRatio: 0.25
+    replicaLagSeconds: 30

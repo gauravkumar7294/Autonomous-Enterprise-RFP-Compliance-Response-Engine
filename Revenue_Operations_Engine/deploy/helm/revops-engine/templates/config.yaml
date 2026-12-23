@@ -1,0 +1,47 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount.name }}
+  labels: {{- include "revops.labels" . | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+---
+{{- end }}
+# Non-secret configuration for the API and the migration Job.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "revops.fullname" . }}-config
+  labels: {{- include "revops.labels" . | nindent 4 }}
+data:
+  API_PORT: {{ .Values.api.port | quote }}
+  PUBLIC_URL: {{ .Values.publicUrl | quote }}
+  N8N_PUBLIC_URL: {{ .Values.n8nPublicUrl | quote }}
+  {{- range $k, $v := .Values.env }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+{{- if .Values.externalSecrets.enabled }}
+---
+# AWS Secrets Manager (revops/<env>/app, a JSON object) -> Kubernetes Secret secrets.existingSecret.
+# The ClusterSecretStore and the External Secrets controller's IAM role are created by Terraform.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ include "revops.secretName" . }}
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.externalSecrets.refreshInterval }}
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: {{ .Values.externalSecrets.clusterSecretStore }}
+  target:
+    name: {{ include "revops.secretName" . }}
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  dataFrom:
+    - extract:
+        key: {{ required "externalSecrets.remoteKey is required (e.g. revops/production/app)" .Values.externalSecrets.remoteKey }}
+{{- end }}

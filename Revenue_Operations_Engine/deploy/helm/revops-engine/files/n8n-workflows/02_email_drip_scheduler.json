@@ -1,0 +1,256 @@
+{
+  "id": "revopsWf02engine",
+  "name": "RevOps 02 · Email drip scheduler",
+  "nodes": [
+    {
+      "id": "n7",
+      "name": "README",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -400,
+        -260
+      ],
+      "parameters": {
+        "content": "## 02 · Email drip scheduler\nStarted by workflow 01 with { leadId }.\nLoop: call /sequences/:leadId/advance →\n- SENT → wait nextDelayHours, loop\n- WAIT_UNTIL → wait until the prospect's next business hour, loop\n- STOP → end (prospect replied, opted out, a human took over, or step 3 sent)\nThe engine decides everything; sends are idempotent per step, so retries never double-send.",
+        "height": 300,
+        "width": 380
+      }
+    },
+    {
+      "id": "n1",
+      "name": "Start sequence",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email-sequence",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "email-sequence"
+    },
+    {
+      "id": "n2",
+      "name": "Advance sequence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.REVOPS_API_URL }}/sequences/{{ $('Start sequence').first().json.body.leadId }}/advance",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.REVOPS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "neverError": false
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "n3",
+      "name": "What next?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action === 'SENT' && $json.done === false }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "sent, more steps"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "WAIT_UNTIL",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "outside business hours"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Wait until next step (72h / 96h)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        780,
+        -120
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $json.nextDelayHours }}",
+        "unit": "hours"
+      },
+      "webhookId": "seq-wait-interval"
+    },
+    {
+      "id": "n5",
+      "name": "Wait for prospect's business hours",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        780,
+        40
+      ],
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.until }}"
+      },
+      "webhookId": "seq-wait-until"
+    },
+    {
+      "id": "n6",
+      "name": "Stopped (replied, opted out, paused or done)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        780,
+        200
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Start sequence": {
+      "main": [
+        [
+          {
+            "node": "Advance sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Advance sequence": {
+      "main": [
+        [
+          {
+            "node": "What next?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What next?": {
+      "main": [
+        [
+          {
+            "node": "Wait until next step (72h / 96h)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for prospect's business hours",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stopped (replied, opted out, paused or done)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait until next step (72h / 96h)": {
+      "main": [
+        [
+          {
+            "node": "Advance sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for prospect's business hours": {
+      "main": [
+        [
+          {
+            "node": "Advance sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  }
+}

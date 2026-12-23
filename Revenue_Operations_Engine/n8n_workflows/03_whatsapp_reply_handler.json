@@ -1,0 +1,302 @@
+{
+  "id": "revopsWf03engine",
+  "name": "RevOps 03 · Reply handler (WhatsApp + email)",
+  "nodes": [
+    {
+      "id": "n10",
+      "name": "README",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -400,
+        -260
+      ],
+      "parameters": {
+        "content": "## 03 · Reply handler\nTwilio → https://user:pass@<n8n>/webhook/whatsapp-inbound (basic auth credential on the webhook node).\nEmail provider inbound route → /webhook/email-inbound.\nBoth are normalised and sent to /webhooks/inbound-reply. The engine runs the STOP check first, then classifies with the full thread from Postgres, books via Cal.com, replies, or pauses and sends a Slack approval card.\nRetries are safe: the provider message id is the idempotency key.\nTip: you can also point Twilio straight at the engine's /webhooks/twilio, which verifies Twilio's signature.",
+        "height": 300,
+        "width": 380
+      }
+    },
+    {
+      "id": "n1",
+      "name": "Twilio WhatsApp webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-inbound",
+        "responseMode": "onReceived",
+        "options": {},
+        "authentication": "basicAuth"
+      },
+      "webhookId": "whatsapp-inbound"
+    },
+    {
+      "id": "n2",
+      "name": "Normalise Twilio payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body;\nreturn [{ json: { channel: 'WHATSAPP', providerMessageId: b.MessageSid, from: b.From, body: b.Body || '', receivedAt: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Inbound email webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "email-inbound",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "email-inbound"
+    },
+    {
+      "id": "n4",
+      "name": "Normalise email payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Works with Resend/Postmark/Mailgun-style inbound JSON. Adjust field names to your provider.\nconst b = $input.first().json.body;\nconst text = (b.text || b.TextBody || b['stripped-text'] || '').split(/\\n>|\\nOn .+ wrote:/)[0].trim();\nreturn [{ json: { channel: 'EMAIL', providerMessageId: b.messageId || b.MessageID || b['Message-Id'], from: b.from || b.From || b.sender, body: text, threadId: b.inReplyTo || b['In-Reply-To'] || undefined } }];"
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Reply router (classify, book, reply or escalate)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.REVOPS_API_URL }}/webhooks/inbound-reply",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.REVOPS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "neverError": false
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "n6",
+      "name": "Outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "BOOKED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "booked"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "HITL",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "needs human"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Meeting booked (HubSpot + Slack updated by engine)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        -120
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "n8",
+      "name": "Slack approval card sent by engine",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        20
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "n9",
+      "name": "Replied / unsubscribed / ignored",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        160
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Twilio WhatsApp webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalise Twilio payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inbound email webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalise email payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise Twilio payload": {
+      "main": [
+        [
+          {
+            "node": "Reply router (classify, book, reply or escalate)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise email payload": {
+      "main": [
+        [
+          {
+            "node": "Reply router (classify, book, reply or escalate)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply router (classify, book, reply or escalate)": {
+      "main": [
+        [
+          {
+            "node": "Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcome": {
+      "main": [
+        [
+          {
+            "node": "Meeting booked (HubSpot + Slack updated by engine)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack approval card sent by engine",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Replied / unsubscribed / ignored",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  }
+}

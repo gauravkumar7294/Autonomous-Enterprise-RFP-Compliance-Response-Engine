@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revenue Operations Engine: DevOps &amp; Production Guide</title>
+<style>
+  :root { --ink:#111; --body:#4a5154; --mute:#7a8285; --line:#ecebe4; --forest:#10302a; --forest2:#1b453c; --honey:#f2c46d; --honeysoft:#fdf5e4; --sage:#e6f0e9; --sageink:#2f6b4f; --hot:#e5484d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color:var(--ink); background:#fff; line-height:1.55; }
+  header { background: radial-gradient(60% 90% at 8% 0%, #fbe6c2 0%, transparent 60%), radial-gradient(50% 80% at 95% 10%, #dcefe2 0%, transparent 60%), #fff; padding:56px 24px 40px; border-bottom:1px solid var(--line); }
+  .wrap { max-width:1120px; margin:0 auto; }
+  h1 { font-size:40px; letter-spacing:-0.02em; margin:8px 0 10px; }
+  h2 { font-size:28px; letter-spacing:-0.02em; margin:0 0 6px; }
+  h3 { font-size:18px; margin:0 0 6px; }
+  .eyebrow { font-size:12px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:var(--sageink); }
+  .lead { font-size:18px; color:var(--body); max-width:760px; }
+  section { padding:48px 24px; border-bottom:1px solid var(--line); }
+  section.dark { background:var(--forest); color:#fff; }
+  section.dark p, section.dark td { color:#d7e3dd; }
+  section.dark .eyebrow { color:var(--honey); }
+  .sub { color:var(--body); margin:0 0 24px; max-width:780px; }
+  .grid { display:grid; gap:16px; }
+  .g2 { grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+  .g3 { grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+  .g4 { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
+  .card { border:1px solid var(--line); border-radius:20px; padding:20px; background:#fff; }
+  .card p { margin:0; color:var(--body); font-size:14px; }
+  .stat { font-size:34px; font-weight:800; color:var(--forest); }
+  .pill { display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:999px; background:var(--sage); color:var(--sageink); }
+  .pill.honey { background:var(--honeysoft); color:#7a5500; }
+  .pill.red { background:#fde8e8; color:#a3262a; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--mute); padding:10px 12px; border-bottom:1px solid var(--line); }
+  td { padding:11px 12px; border-bottom:1px solid var(--line); vertical-align:top; color:var(--body); }
+  td:first-child { color:var(--ink); font-weight:600; }
+  section.dark th { color:#9fb8ad; border-color:rgba(255,255,255,.12); }
+  section.dark td { border-color:rgba(255,255,255,.12); }
+  section.dark td:first-child { color:#fff; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size:13px; background:var(--honeysoft); padding:1px 6px; border-radius:6px; color:#5a3d00; }
+  section.dark code { background:rgba(242,196,109,.15); color:var(--honey); }
+  a { color:var(--sageink); }
+  .flow { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .step { border:1px solid var(--line); border-radius:14px; padding:12px 14px; background:#fff; min-width:150px; }
+  .step b { display:block; font-size:14px; }
+  .step span { font-size:12px; color:var(--mute); }
+  .arrow { color:var(--sageink); font-weight:800; font-size:20px; }
+  .bar { height:12px; background:var(--sage); border-radius:6px; position:relative; overflow:hidden; }
+  .bar i { position:absolute; inset:0 auto 0 0; background:var(--forest2); border-radius:6px; }
+  .bar i.min { background:var(--honey); }
+  svg text { font-family: "Segoe UI", system-ui, Arial, sans-serif; }
+  footer { padding:32px 24px; color:var(--mute); font-size:13px; }
+  ol li { margin:6px 0; color:var(--body); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="eyebrow">Revenue Operations Engine · DevOps guide</div>
+    <h1>From laptop to autoscaling production</h1>
+    <p class="lead">Everything that runs, ships and scales the engine: Docker locally, GitHub Actions for CI/CD, Kubernetes (Helm) with autoscaling, Aurora with read replicas, CloudFront CDN, load balancer, Prometheus + Grafana, all built with Terraform.</p>
+    <div class="grid g4" style="margin-top:28px">
+      <div class="card"><div class="stat">72/72</div><p>backend tests passing</p></div>
+      <div class="card"><div class="stat">5</div><p>GitHub Actions workflows (actionlint clean)</p></div>
+      <div class="card"><div class="stat">0</div><p>invalid Kubernetes resources (kubeconform, 6 variants)</p></div>
+      <div class="card"><div class="stat">6</div><p>Terraform modules: validate + tflint clean</p></div>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Run it now</div>
+    <h2>Local URLs (Docker on this machine)</h2>
+    <p class="sub">Start everything with <code>docker compose up -d</code>. Add monitoring with <code>docker compose --profile monitoring up -d</code>.</p>
+    <table>
+      <tr><th>Service</th><th>URL</th><th>What it is</th></tr>
+      <tr><td>Console (Next.js UI)</td><td><a href="http://localhost:3000">http://localhost:3000</a></td><td>Pipeline, review queue, activity, add lead</td></tr>
+      <tr><td>Engine API</td><td><a href="http://localhost:8000/healthz">http://localhost:8000/healthz</a></td><td>Also <code>/readyz</code> (DB check) and <code>/metrics</code> (Prometheus)</td></tr>
+      <tr><td>n8n</td><td><a href="http://localhost:5678">http://localhost:5678</a></td><td>Workflows 01, 02, 04 auto-published; 03 needs a Twilio Basic Auth credential</td></tr>
+      <tr><td>Prometheus</td><td><a href="http://localhost:9090">http://localhost:9090</a></td><td>Scrapes the API every few seconds; 6 alert rules loaded</td></tr>
+      <tr><td>Grafana</td><td><a href="http://127.0.0.1:3001">http://127.0.0.1:3001</a></td><td>Dashboard "Revenue Operations Engine" (17 panels). Login admin / admin (local only)</td></tr>
+      <tr><td>PostgreSQL</td><td>localhost:5432</td><td>user / password <code>revops</code></td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Production architecture</div>
+    <h2>How a request travels on AWS</h2>
+    <p class="sub">Users and webhooks (Twilio, Cal.com, Slack) hit the CDN first. Only CloudFront can reach the load balancer: it carries a secret header and the ALB security group admits only CloudFront IPs.</p>
+    <svg viewBox="0 0 1100 470" width="100%" role="img" aria-label="Architecture diagram">
+      <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2f6b4f"/></marker></defs>
+      <rect x="10" y="190" width="130" height="70" rx="14" fill="#fdf5e4" stroke="#f2c46d"/><text x="75" y="220" text-anchor="middle" font-size="14" font-weight="700">Users</text><text x="75" y="240" text-anchor="middle" font-size="12" fill="#4a5154">+ webhooks</text>
+      <rect x="180" y="180" width="150" height="90" rx="14" fill="#fff" stroke="#10302a"/><text x="255" y="212" text-anchor="middle" font-size="14" font-weight="700">CloudFront CDN</text><text x="255" y="232" text-anchor="middle" font-size="12" fill="#4a5154">+ WAF (rate limit,</text><text x="255" y="248" text-anchor="middle" font-size="12" fill="#4a5154">managed rules)</text>
+      <rect x="370" y="180" width="150" height="90" rx="14" fill="#fff" stroke="#10302a"/><text x="445" y="212" text-anchor="middle" font-size="14" font-weight="700">Load balancer</text><text x="445" y="232" text-anchor="middle" font-size="12" fill="#4a5154">AWS ALB (HTTPS)</text><text x="445" y="248" text-anchor="middle" font-size="12" fill="#4a5154">X-Origin-Verify check</text>
+      <rect x="560" y="30" width="330" height="410" rx="18" fill="#e6f0e9" stroke="#2f6b4f" stroke-dasharray="5 4"/><text x="725" y="56" text-anchor="middle" font-size="13" font-weight="700" fill="#2f6b4f">EKS cluster · Karpenter adds nodes</text>
+      <rect x="585" y="75" width="135" height="64" rx="12" fill="#fff" stroke="#1b453c"/><text x="652" y="102" text-anchor="middle" font-size="13" font-weight="700">Console (web)</text><text x="652" y="121" text-anchor="middle" font-size="11" fill="#4a5154">HPA 3→20</text>
+      <rect x="735" y="75" width="135" height="64" rx="12" fill="#fff" stroke="#1b453c"/><text x="802" y="102" text-anchor="middle" font-size="13" font-weight="700">Engine API</text><text x="802" y="121" text-anchor="middle" font-size="11" fill="#4a5154">HPA 3→30 (CPU + RPS)</text>
+      <rect x="585" y="160" width="135" height="64" rx="12" fill="#fff" stroke="#1b453c"/><text x="652" y="187" text-anchor="middle" font-size="13" font-weight="700">n8n main</text><text x="652" y="206" text-anchor="middle" font-size="11" fill="#4a5154">1 (cron owner)</text>
+      <rect x="735" y="160" width="135" height="64" rx="12" fill="#fff" stroke="#1b453c"/><text x="802" y="187" text-anchor="middle" font-size="13" font-weight="700">n8n workers</text><text x="802" y="206" text-anchor="middle" font-size="11" fill="#4a5154">KEDA 2→20 on queue</text>
+      <rect x="585" y="245" width="285" height="58" rx="12" fill="#fff" stroke="#1b453c"/><text x="727" y="270" text-anchor="middle" font-size="13" font-weight="700">Prometheus · Grafana · Alertmanager</text><text x="727" y="289" text-anchor="middle" font-size="11" fill="#4a5154">kube-prometheus-stack + prometheus-adapter</text>
+      <rect x="585" y="320" width="285" height="58" rx="12" fill="#fff" stroke="#1b453c"/><text x="727" y="345" text-anchor="middle" font-size="13" font-weight="700">External Secrets · ALB controller · KEDA</text><text x="727" y="364" text-anchor="middle" font-size="11" fill="#4a5154">platform add-ons (Helm via Terraform)</text>
+      <rect x="930" y="60" width="160" height="110" rx="14" fill="#10302a"/><text x="1010" y="92" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">Aurora Postgres</text><text x="1010" y="114" text-anchor="middle" font-size="12" fill="#f2c46d">1 writer</text><text x="1010" y="132" text-anchor="middle" font-size="12" fill="#f2c46d">+ 2→15 readers</text><text x="1010" y="150" text-anchor="middle" font-size="11" fill="#d7e3dd">auto-scaled replicas</text>
+      <rect x="930" y="195" width="160" height="70" rx="14" fill="#10302a"/><text x="1010" y="225" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">ElastiCache Redis</text><text x="1010" y="245" text-anchor="middle" font-size="11" fill="#d7e3dd">n8n job queue</text>
+      <rect x="930" y="290" width="160" height="70" rx="14" fill="#10302a"/><text x="1010" y="320" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">Secrets Manager</text><text x="1010" y="340" text-anchor="middle" font-size="11" fill="#d7e3dd">revops/&lt;env&gt;/app</text>
+      <rect x="930" y="385" width="160" height="55" rx="14" fill="#fdf5e4" stroke="#f2c46d"/><text x="1010" y="417" text-anchor="middle" font-size="13" font-weight="700">ECR images</text>
+      <path d="M140 225H178" stroke="#2f6b4f" stroke-width="2" marker-end="url(#a)"/>
+      <path d="M330 225H368" stroke="#2f6b4f" stroke-width="2" marker-end="url(#a)"/>
+      <path d="M520 215L583 110" stroke="#2f6b4f" stroke-width="2" marker-end="url(#a)"/>
+      <path d="M520 225L733 115" stroke="#2f6b4f" stroke-width="2" marker-end="url(#a)"/>
+      <path d="M520 235L733 195" stroke="#2f6b4f" stroke-width="2" marker-end="url(#a)"/>
+      <path d="M870 105H928" stroke="#2f6b4f" stroke-width="2" marker-end="url(#a)"/>
+      <path d="M870 192L928 230" stroke="#2f6b4f" stroke-width="2" marker-end="url(#a)"/>
+      <text x="255" y="300" text-anchor="middle" font-size="12" fill="#7a8285">/_next/static cached at edge</text>
+      <text x="445" y="300" text-anchor="middle" font-size="12" fill="#7a8285">/ → web · /webhooks → api</text>
+    </svg>
+  </div>
+</section>
+
+<section class="dark">
+  <div class="wrap">
+    <div class="eyebrow">Autoscaling</div>
+    <h2 style="color:#fff">What scales, and on what signal</h2>
+    <p class="sub" style="color:#d7e3dd">Pods scale with HPA/KEDA; nodes scale with Karpenter (spot + on-demand); database reads scale with Aurora reader auto scaling.</p>
+    <table>
+      <tr><th>Layer</th><th>Signal</th><th>Staging</th><th>Production</th></tr>
+      <tr><td>Engine API pods</td><td>CPU 65%, memory 80%, 50 requests/sec per pod</td><td>2 → 6</td><td>3 → 30</td></tr>
+      <tr><td>Console (web) pods</td><td>CPU 65%</td><td>2 → 4</td><td>3 → 20</td></tr>
+      <tr><td>n8n webhook processors</td><td>CPU</td><td>1 → 3</td><td>2 → 10</td></tr>
+      <tr><td>n8n workers</td><td>KEDA: Redis queue length (10 waiting per pod) + CPU</td><td>1 → 4</td><td>2 → 20</td></tr>
+      <tr><td>Kubernetes nodes</td><td>Karpenter: pending pods</td><td colspan="2">Adds / removes EC2 nodes automatically, spot preferred for workers</td></tr>
+      <tr><td>Aurora read replicas (horizontal DB)</td><td>Reader CPU 60% + connections</td><td>1 → 5</td><td>2 → 15</td></tr>
+      <tr><td>In-cluster option (CloudNativePG)</td><td>Fixed replicas + PgBouncer</td><td colspan="2">1 primary + 2 streaming replicas; <code>-rw</code> and <code>-ro</code> poolers</td></tr>
+    </table>
+    <p style="margin-top:18px">Scale-down waits 5 minutes to avoid flapping. Every component has a PodDisruptionBudget so node changes never take it fully offline.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Horizontal database</div>
+    <h2>Reads go to replicas, writes stay on the primary</h2>
+    <div class="grid g2">
+      <div class="card"><h3>Primary (writer) · <code>DATABASE_URL</code></h3><p>Every write, every engine pipeline step (read-then-write), migrations and the readiness check.</p></div>
+      <div class="card"><h3>Replicas (readers) · <code>DATABASE_READ_URL</code></h3><p>Console reads: lead list, lead detail, review queue, plus the pending-review metric. Comma-separated URLs are used round-robin. If unset, everything uses the primary.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">CI/CD · GitHub Actions</div>
+    <h2>From a pull request to production</h2>
+    <div class="flow" style="margin:20px 0 28px">
+      <div class="step"><b>Pull request</b><span>revops-ci.yml</span></div><span class="arrow">→</span>
+      <div class="step"><b>Merge to main</b><span>revops-cd.yml</span></div><span class="arrow">→</span>
+      <div class="step"><b>Build + scan once</b><span>ECR, SBOM, Trivy</span></div><span class="arrow">→</span>
+      <div class="step"><b>Staging</b><span>Helm + smoke test</span></div><span class="arrow">→</span>
+      <div class="step"><b>Approval</b><span>revops-production</span></div><span class="arrow">→</span>
+      <div class="step"><b>Production</b><span>same image, auto-rollback</span></div>
+    </div>
+    <table>
+      <tr><th>Workflow</th><th>Trigger</th><th>What it does</th></tr>
+      <tr><td>revops-ci.yml</td><td>PR, push to main</td><td>Backend typecheck + 72 tests with coverage, real Postgres boot test, console build, n8n JSON check, image build + Trivy, Helm lint + kubeconform, Terraform fmt/validate/tflint, gitleaks secret scan, actionlint, CodeQL</td></tr>
+      <tr><td>revops-cd.yml</td><td>Push to main</td><td>Builds both images once, pushes to ECR, deploys staging, then production after approval</td></tr>
+      <tr><td>revops-deploy.yml</td><td>Called by CD, or by hand to roll back</td><td><code>helm upgrade --atomic</code>, rollout check, CloudFront invalidation, smoke test, automatic <code>helm rollback</code> on failure</td></tr>
+      <tr><td>revops-terraform.yml</td><td>PR (plan + comment), main (apply)</td><td>Staging applies automatically; production waits for approval; applies exactly the reviewed plan</td></tr>
+      <tr><td>revops-load-test.yml</td><td>By hand</td><td>k6 ramp against staging; reports autoscaler replicas before / peak / after</td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Monitoring</div>
+    <h2>Prometheus metrics and alerts</h2>
+    <div class="grid g2">
+      <div class="card">
+        <h3>Metrics the engine exposes at <code>/metrics</code></h3>
+        <table>
+          <tr><td>revops_http_requests_total</td><td>by method, route, status</td></tr>
+          <tr><td>revops_http_request_duration_seconds</td><td>latency histogram</td></tr>
+          <tr><td>revops_leads_ingested_total</td><td>by tier</td></tr>
+          <tr><td>revops_replies_processed_total</td><td>by intent</td></tr>
+          <tr><td>revops_outbound_messages_total</td><td>by channel, live/mock</td></tr>
+          <tr><td>revops_bookings_total</td><td>meetings booked</td></tr>
+          <tr><td>revops_hitl_tasks_pending</td><td>review queue size</td></tr>
+          <tr><td>revops_llm_calls_total</td><td>by agent, ok/fallback/error</td></tr>
+          <tr><td>revops_db_pool_connections</td><td>primary / replica pools</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Alerts</h3>
+        <table>
+          <tr><td>RevOpsApiDown</td><td><span class="pill red">critical</span> no healthy API for 2 min</td></tr>
+          <tr><td>RevOpsHigh5xxRate</td><td>errors above 5%</td></tr>
+          <tr><td>RevOpsHighLatencyP95</td><td>p95 above 1 second</td></tr>
+          <tr><td>RevOpsHitlBacklog</td><td>more than 20 waiting for 30 min</td></tr>
+          <tr><td>RevOpsLlmDegraded</td><td>AI fallback/error above 25%</td></tr>
+          <tr><td>RevOpsDbPoolSaturated</td><td>queries waiting for a connection</td></tr>
+          <tr><td>RevOpsHpaAtMaxReplicas</td><td><span class="pill honey">cluster</span> autoscaler maxed out 15 min</td></tr>
+          <tr><td>RevOpsPostgresReplicaLag</td><td><span class="pill honey">cluster</span> replica falling behind</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Where everything lives</div>
+    <h2>Files</h2>
+    <table>
+      <tr><th>Path</th><th>Contents</th></tr>
+      <tr><td>docker-compose.yml</td><td>Local stack; <code>monitoring</code> profile adds Prometheus + Grafana</td></tr>
+      <tr><td>deploy/monitoring/</td><td>prometheus.yml, alerts.yml, Grafana datasource + dashboard</td></tr>
+      <tr><td>deploy/helm/revops-engine/</td><td>Kubernetes chart: apps, n8n queue mode, Redis, migrations, CloudNativePG, HPA/KEDA/PDB, ALB Ingress, NetworkPolicies, ServiceMonitor, alerts</td></tr>
+      <tr><td>deploy/k8s-local/</td><td>kind cluster: <code>bash deploy/k8s-local/up.sh</code> (and <code>up.sh down</code>)</td></tr>
+      <tr><td>deploy/terraform/</td><td>AWS: network, EKS + Karpenter + add-ons, Aurora, Redis, CloudFront + WAF, alarms; <code>bootstrap/</code> for state bucket, ECR, GitHub OIDC roles</td></tr>
+      <tr><td>deploy/load/k6-smoke.js</td><td>Load test used to prove autoscaling</td></tr>
+      <tr><td>../.github/workflows/revops-*.yml</td><td>The five workflows above</td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Going live on AWS</div>
+    <h2>One-time setup checklist</h2>
+    <p class="sub">Nothing has been applied to a real AWS account yet. These steps need your AWS and GitHub access.</p>
+    <ol>
+      <li>Apply <code>deploy/terraform/bootstrap</code> once with <code>-var github_repository=&lt;owner&gt;/&lt;repo&gt;</code> (creates state bucket, lock table, ECR repos, GitHub OIDC roles). Set <code>terraform_role_allow_pull_requests=true</code> if you want Terraform plans on pull requests.</li>
+      <li>Put the real state bucket name into <code>environments/staging.backend.hcl</code> and <code>production.backend.hcl</code>.</li>
+      <li>Fill in <code>cluster_admin_arns</code>, and <code>domain_name</code> + <code>hosted_zone_id</code> (required for production HTTPS) in the tfvars.</li>
+      <li>Apply staging (first pass: no CDN yet), fill the secret <code>revops/staging/app</code>, and run the one-time n8n database SQL from <code>modules/database/main.tf</code>.</li>
+      <li>In GitHub, add repository variables <code>AWS_ACCOUNT_ID</code>, <code>AWS_REGION</code>, <code>ECR_REGISTRY</code>, <code>REVOPS_STAGING_URL</code>, <code>REVOPS_PRODUCTION_URL</code>; on each <code>revops-&lt;env&gt;</code> environment add <code>ACM_CERTIFICATE_ARN</code>, <code>ORIGIN_VERIFY_SECRET_ARN</code>, <code>ALB_SECURITY_GROUP_ID</code> (from Terraform outputs); give <code>revops-production</code> required reviewers.</li>
+      <li>Push to main: CD builds, deploys staging; the Ingress creates the load balancer.</li>
+      <li>Re-apply Terraform with <code>alb_dns_name</code> set: CloudFront + WAF are created. Set <code>REVOPS_&lt;ENV&gt;_CLOUDFRONT_ID</code>.</li>
+      <li>Run the load-test workflow to watch autoscaling, then approve production.</li>
+    </ol>
+  </div>
+</section>
+
+<footer><div class="wrap">Revenue Operations Engine · DevOps guide · No secrets are stored in this repository; all credentials live in AWS Secrets Manager and GitHub environments.</div></footer>
+</body>
+</html>

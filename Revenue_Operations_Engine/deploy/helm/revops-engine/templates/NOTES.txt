@@ -1,0 +1,40 @@
+Revenue Operations Engine "{{ .Release.Name }}" deployed to namespace {{ .Release.Namespace }}.
+
+Images
+  api : {{ include "revops.apiImage" . }}
+  web : {{ include "revops.webImage" . }}
+  n8n : {{ include "revops.n8nImage" . }} (queue mode: main + {{ if .Values.n8n.webhook.enabled }}webhook processors + {{ end }}workers, Redis {{ include "revops.redisHost" . }})
+
+Database mode: {{ .Values.database.mode }}
+{{- if eq (include "revops.cnpg" .) "true" }}
+  CloudNativePG cluster {{ include "revops.pgCluster" . }}: {{ .Values.database.cnpg.instances }} instances (1 primary + {{ sub (int .Values.database.cnpg.instances) 1 }} read replicas)
+  DATABASE_URL      -> {{ include "revops.pgCluster" . }}-pooler-rw (PgBouncer, primary)
+  DATABASE_READ_URL -> {{ include "revops.pgCluster" . }}-pooler-ro (PgBouncer, replicas)
+  Status: kubectl cnpg status {{ include "revops.pgCluster" . }} -n {{ .Release.Namespace }}
+{{- else }}
+  Aurora: DATABASE_URL (writer) and DATABASE_READ_URL (reader) come from Secret {{ include "revops.secretName" . }}.
+{{- end }}
+
+Secret: {{ include "revops.secretName" . }}{{ if .Values.externalSecrets.enabled }} (synced from AWS Secrets Manager "{{ .Values.externalSecrets.remoteKey }}"){{ end }}
+  kubectl -n {{ .Release.Namespace }} get externalsecret,secret {{ include "revops.secretName" . }}
+
+Check
+  kubectl -n {{ .Release.Namespace }} get pods,hpa,pdb{{ if .Values.keda.enabled }},scaledobject{{ end }}
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "revops.fullname" . }}-migrate   (kept until it succeeds)
+{{- if .Values.ingress.enabled }}
+
+Public routes (via CloudFront -> ALB group "{{ .Values.ingress.alb.groupName }}")
+  {{ .Values.ingress.host | default "<any host>" }}/                    -> web console
+  {{ .Values.ingress.host | default "<any host>" }}/webhooks/*          -> api (Twilio, Cal.com, inbound replies)
+  {{ .Values.ingress.host | default "<any host>" }}/hitl/slack-actions  -> api (Slack buttons)
+{{- if .Values.ingress.n8nHost }}
+  {{ .Values.ingress.n8nHost }}/webhook/*  -> n8n webhooks{{ if .Values.ingress.exposeN8nEditor }}, /  -> n8n editor{{ end }}
+{{- end }}
+  ALB address: kubectl -n {{ .Release.Namespace }} get ingress {{ include "revops.fullname" . }}
+{{- else }}
+
+Local access (port-forward)
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "revops.fullname" . }}-web 3000:{{ .Values.web.port }}   -> http://localhost:3000
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "revops.fullname" . }}-api 8000:{{ .Values.api.port }}   -> http://localhost:8000/healthz
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "revops.fullname" . }}-n8n 5678:{{ .Values.n8n.port }}   -> http://localhost:5678
+{{- end }}

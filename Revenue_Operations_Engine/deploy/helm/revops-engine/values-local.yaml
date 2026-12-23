@@ -1,0 +1,83 @@
+# Local Kubernetes (kind) - used by deploy/k8s-local/up.sh.
+# Images are built locally and `kind load`ed (no registry); Postgres runs in-cluster with
+# CloudNativePG; access is via kubectl port-forward (no ingress controller needed).
+
+image:
+  registry: ""
+  tag: local
+  pullPolicy: IfNotPresent
+
+publicUrl: http://localhost:3000
+n8nPublicUrl: http://localhost:5678/
+
+env:
+  NODE_ENV: production
+  DB_POOL_MAX: "5"
+
+# up.sh creates the Secret revops-secrets with random keys (no External Secrets locally).
+externalSecrets:
+  enabled: false
+
+database:
+  mode: cloudnative-pg
+  cnpg:
+    instances: 2              # 1 primary + 1 replica (the ro pooler needs a replica)
+    storage: { size: 2Gi }
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 512Mi }
+    parameters:
+      max_connections: "100"
+      shared_buffers: 64MB
+    poolers:
+      rw: { instances: 1, poolMode: session, parameters: { max_client_conn: "200", default_pool_size: "20" } }
+      ro: { instances: 1, poolMode: transaction, parameters: { max_client_conn: "200", default_pool_size: "20" } }
+
+topologySpread:
+  enabled: false
+
+api:
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 65, targetMemoryUtilizationPercentage: 85, requestsPerSecond: { enabled: false, targetAverageValue: "50" }, scaleDownStabilizationSeconds: 60 }
+
+web:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+  autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 2, targetCPUUtilizationPercentage: 65, scaleDownStabilizationSeconds: 60 }
+
+n8n:
+  main:
+    resources:
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { memory: 1Gi }
+  webhook:
+    enabled: false            # keep the laptop light: main serves webhooks locally
+  worker:
+    resources:
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { memory: 1Gi }
+    autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 2, targetCPUUtilizationPercentage: 70 }
+
+keda:
+  enabled: false
+
+redis:
+  persistence: { enabled: false }
+
+ingress:
+  enabled: false
+
+# kindnet enforces NetworkPolicy on recent kind releases; off locally to keep debugging simple.
+networkPolicy:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+
+monitoring:
+  serviceMonitor: { enabled: false }
+  prometheusRule: { enabled: false }
+  grafanaDashboard: { enabled: false }
