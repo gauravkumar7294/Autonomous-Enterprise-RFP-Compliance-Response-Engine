@@ -1,0 +1,22 @@
+# Staging: same shape as production, smaller and cheaper. Every change deploys here first.
+# The mock SaaS is on, so staging runs end-to-end without touching real Stripe/Zendesk accounts.
+env:
+  LOG_LEVEL: debug
+  DB_POOL_MAX: "5"
+  DB_READ_POOL_MAX: "5"
+  AGENT_EFFORT: medium
+
+mockSaas:
+  enabled: true
+
+api:
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 65 }
+web:
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, targetCPUUtilizationPercentage: 65 }
+worker:
+  keda: { enabled: true, minReplicas: 1, maxReplicas: 4, backlogPerPod: 8, activationBacklog: 0, cpuUtilization: 70, pollingInterval: 15, fallbackReplicas: 1, prometheusAddress: "http://kube-prometheus-stack-prometheus.monitoring.svc:9090" }
+
+monitoring:
+  alerts:
+    errorRatePercent: 10
+    p95LatencySeconds: 3

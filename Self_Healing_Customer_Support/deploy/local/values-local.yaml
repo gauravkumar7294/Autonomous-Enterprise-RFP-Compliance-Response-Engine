@@ -1,0 +1,66 @@
+# Overrides for running the chart on Docker Desktop Kubernetes (see deploy/local/README.md).
+# Same templates as staging/production; only the AWS-specific parts are switched off or pointed
+# at the local stand-ins in infra.yaml.
+image:
+  registry: docker.io/library   # images are loaded straight into the node by up.sh
+  tag: local
+  pullPolicy: Never
+
+publicUrl: http://localhost:8090
+
+env:
+  DB_SSL: disable
+  LOG_LEVEL: info
+  # Offline model with a simulated 2.5 s per model turn, so a burst of tickets builds a backlog
+  # and KEDA visibly adds workers. Put ANTHROPIC_API_KEY in the secret to use Claude instead.
+  AGENT_MODEL_PROVIDER: heuristic
+  HEURISTIC_LATENCY_MS: "2500"
+  TICKET_DEBOUNCE_MS: "1000"
+
+# No AWS Secrets Manager locally: up.sh creates the support-secrets Secret directly.
+externalSecrets:
+  enabled: false
+
+api:
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 60 }
+  preStopSleepSeconds: 3
+
+web:
+  resources:
+    requests: { cpu: 100m, memory: 160Mi }
+    limits: { memory: 384Mi }
+  autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 60 }
+  preStopSleepSeconds: 3
+
+worker:
+  concurrency: 2           # low, so a small burst of tickets fills the pods and adds workers
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  terminationGracePeriodSeconds: 60
+  keda:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 5
+    prometheusAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+    backlogPerPod: 2
+    activationBacklog: 0
+    cpuUtilization: 80
+    pollingInterval: 5
+    fallbackReplicas: 1
+
+mockSaas:
+  enabled: true
+  resources:
+    requests: { cpu: 50m, memory: 160Mi }
+    limits: { memory: 384Mi }
+
+monitoring:
+  serviceMonitor:
+    interval: 10s
+
+networkPolicy:
+  vpcCidr: 10.244.0.0/16   # pod network: lets the edge proxy reach api/web

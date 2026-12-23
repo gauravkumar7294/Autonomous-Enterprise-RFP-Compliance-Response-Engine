@@ -1,0 +1,33 @@
+# Production. Baseline keeps 3 pods per web-facing component (one per availability zone); the HPA,
+# KEDA and cluster-autoscaler add pods and nodes under load, then remove them when traffic falls.
+env:
+  # Connections per pod. At max scale (30 api + 20 worker) x 10 writer = 500, plus the reader pool
+  # spread over the Aurora replicas (autoscaled 2-8). db.r7g.xlarge allows ~3,400 connections.
+  # Raise the DB class before raising these.
+  DB_POOL_MAX: "10"
+  DB_READ_POOL_MAX: "10"
+  # Real providers (tokens in the integrations secret).
+  ZENDESK_API_BASE: https://your-subdomain.zendesk.com
+  INTERNAL_API_BASE: https://internal-api.example.com
+
+mockSaas:
+  enabled: false
+
+api:
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 30, targetCPUUtilizationPercentage: 60 }
+
+web:
+  resources:
+    requests: { cpu: 250m, memory: 384Mi }
+    limits: { memory: 768Mi }
+  autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 20, targetCPUUtilizationPercentage: 60 }
+
+worker:
+  concurrency: 10
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+  keda: { enabled: true, minReplicas: 2, maxReplicas: 20, backlogPerPod: 10, activationBacklog: 0, cpuUtilization: 70, pollingInterval: 10, fallbackReplicas: 4, prometheusAddress: "http://kube-prometheus-stack-prometheus.monitoring.svc:9090" }

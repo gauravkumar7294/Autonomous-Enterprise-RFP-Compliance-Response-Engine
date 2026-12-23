@@ -1,0 +1,9 @@
+node_modules/
+.next/
+*.tsbuildinfo
+.env
+.env.local
+coverage/
+evals/reports/*.json
+evals/reports/*.md
+!evals/reports/.gitkeep

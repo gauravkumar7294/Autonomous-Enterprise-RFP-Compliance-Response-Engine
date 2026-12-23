@@ -1,0 +1,8 @@
+# Values used by CI to lint/render the chart (the shape of what the CD pipeline passes in).
+image: { registry: 123456789012.dkr.ecr.us-east-1.amazonaws.com, tag: abc1234 }
+publicUrl: https://support.example.com
+externalSecrets: { appSecretName: support/production/app, integrationsSecretName: support/production/integrations }
+targetGroups:
+  api: arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/support-prod-api/1
+  web: arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/support-prod-web/2
+mockSaas: { enabled: true }

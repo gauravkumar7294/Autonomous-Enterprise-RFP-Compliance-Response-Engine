@@ -1,0 +1,137 @@
+{{- $fullname := include "sc.fullname" . }}
+{{- $ns := .Release.Namespace }}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "sc.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
+  endpoints:
+    # The api serves /metrics on its http port (never routed publicly); the worker on its metrics port.
+    - { port: http, path: /metrics, interval: {{ .Values.monitoring.serviceMonitor.interval }} }
+    - { port: metrics, path: /metrics, interval: {{ .Values.monitoring.serviceMonitor.interval }} }
+{{- end }}
+{{- if .Values.monitoring.prometheusRule.enabled }}
+{{- $a := .Values.monitoring.alerts }}
+{{- /* /api/v1/events is a long-lived SSE stream: keep it out of request-latency maths. */}}
+{{- $sel := printf "namespace=%q, route!=%q" $ns "/api/v1/events" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "sc.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: support.recording
+      rules:
+        - record: support:http_requests:rate5m
+          expr: sum by (route, status_code) (rate(http_request_duration_seconds_count{namespace="{{ $ns }}"}[5m]))
+        - record: support:http_latency_p95:5m
+          expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $sel -}} }[5m])))
+        - record: support:ticket_processing_p95:5m
+          expr: histogram_quantile(0.95, sum by (le) (rate(support_ticket_processing_seconds_bucket{namespace="{{ $ns }}"}[5m])))
+        - record: support:queue_due:max
+          expr: max(support_queue_depth{namespace="{{ $ns }}", state="due"})
+    - name: support.alerts
+      rules:
+        - alert: SupportApiDown
+          expr: sum(up{namespace="{{ $ns }}", service="{{ $fullname }}-api"}) == 0
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: No API pod is being scraped successfully.
+            description: Webhooks from Zendesk/Intercom are failing and the console can't load. Check the deployment, readiness probes, Aurora and Redis connectivity.
+        - alert: SupportWorkerDown
+          expr: sum(up{namespace="{{ $ns }}", service="{{ $fullname }}-worker"}) == 0
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: No AI agent worker is running.
+            description: Tickets queue in Redis and nothing is diagnosed. Check worker logs, the ANTHROPIC_API_KEY secret and KEDA.
+        - alert: SupportApiHighErrorRate
+          expr: |
+            sum(rate(http_request_duration_seconds_count{namespace="{{ $ns }}", status_code=~"5.."}[5m]))
+              / clamp_min(sum(rate(http_request_duration_seconds_count{namespace="{{ $ns }}"}[5m])), 1e-9)
+              * 100 > {{ $a.errorRatePercent }}
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: API 5xx error rate is above {{ $a.errorRatePercent }}%.
+            description: '{{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of API requests fail with 5xx.'
+        - alert: SupportApiHighLatency
+          expr: support:http_latency_p95:5m > {{ $a.p95LatencySeconds }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: API p95 latency is above {{ $a.p95LatencySeconds }}s.
+            description: 'p95 latency is {{ "{{" }} $value | printf "%.2f" {{ "}}" }}s. Check Aurora load (reader autoscaling), pod CPU and whether the HPA is at max.'
+        - alert: SupportDbPoolSaturated
+          expr: max by (pool) (db_pool_connections{namespace="{{ $ns }}", state="waiting"}) > 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Queries are waiting for a free {{ "{{" }} $labels.pool {{ "}}" }} database connection.'
+            description: Raise DB_POOL_MAX / DB_READ_POOL_MAX (within the Aurora connection limit) or add replicas.
+        - alert: SupportQueueBacklog
+          expr: support:queue_due:max > {{ $a.queueBacklog }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: More than {{ $a.queueBacklog }} tickets are waiting for the AI agent.
+            description: Workers aren't keeping up. Check whether KEDA has the worker at maxReplicas, nodes can't be added, or Claude API calls are slow or rate-limited.
+        - alert: SupportTicketFailures
+          expr: |
+            sum(rate(support_tickets_processed_total{namespace="{{ $ns }}", outcome="error"}[15m]))
+              / clamp_min(sum(rate(support_tickets_processed_total{namespace="{{ $ns }}"}[15m])), 1e-9)
+              * 100 > {{ $a.ticketFailurePercent }}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: More than {{ $a.ticketFailurePercent }}% of tickets fail processing.
+            description: Failed tickets are marked FAILED and need a human. Check worker logs for database or provider errors.
+        - alert: SupportAgentFallbacks
+          expr: |
+            sum(rate(support_agent_fallbacks_total{namespace="{{ $ns }}", reason="fallback"}[30m]))
+              / clamp_min(sum(rate(support_agent_runs_total{namespace="{{ $ns }}"}[30m])), 1e-9)
+              * 100 > {{ $a.fallbackPercent }}
+          for: 30m
+          labels: { severity: warning }
+          annotations:
+            summary: More than {{ $a.fallbackPercent }}% of agent runs end in a fallback escalation.
+            description: Usual causes are an invalid or rate-limited ANTHROPIC_API_KEY, a Claude API outage or refusals. Tickets still reach humans, just without a diagnosis.
+        - alert: SupportApprovalsPiling
+          expr: max(support_business_state{namespace="{{ $ns }}", metric="approvals_pending"}) > {{ $a.approvalsPending }}
+          for: 1h
+          labels: { severity: info, team: support }
+          annotations:
+            summary: More than {{ $a.approvalsPending }} agent proposals are waiting for an operator.
+        - alert: SupportAutoscalerAtMax
+          expr: |
+            kube_horizontalpodautoscaler_status_current_replicas{namespace="{{ $ns }}"}
+              >= kube_horizontalpodautoscaler_spec_max_replicas{namespace="{{ $ns }}"}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ "{{" }} $labels.horizontalpodautoscaler {{ "}}" }} has been at its maximum replicas for 15 minutes.'
+            description: Raise maxReplicas (and check node capacity), or requests and tickets will start to queue.
+{{- end }}
+{{- if .Values.monitoring.grafanaDashboard.enabled }}
+---
+# Picked up by the Grafana sidecar of kube-prometheus-stack (label grafana_dashboard=1).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-dashboard
+  labels:
+    {{- include "sc.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  support-copilot.json: |-
+{{ .Files.Get "files/grafana-dashboard.json" | replace "__NAMESPACE__" $ns | replace "__RELEASE__" $fullname | indent 4 }}
+{{- end }}

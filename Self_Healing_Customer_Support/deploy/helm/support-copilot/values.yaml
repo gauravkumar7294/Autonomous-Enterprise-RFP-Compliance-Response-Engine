@@ -1,0 +1,154 @@
+# Default values. Environment files (values-staging.yaml / values-production.yaml) override these,
+# and the CD pipeline adds the infrastructure values Terraform publishes to SSM
+# (/support/<env>/helm-values: target group ARNs, secret names) plus the image tag.
+#
+# Install with release name "support" in namespace "support" (Terraform creates the namespace,
+# the Pod Identity association and the deployer RBAC for exactly that).
+
+image:
+  registry: ""              # e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com (set by CD)
+  backendRepository: support-backend
+  frontendRepository: support-frontend
+  tag: ""                   # git SHA (set by CD). Tags are immutable in ECR.
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  name: support-copilot
+
+# Public URL of the console (CloudFront domain).
+publicUrl: https://support.example.com
+
+# Non-secret configuration, rendered into a ConfigMap and loaded by every backend process.
+# Anything here overrides the derived defaults in templates/config.yaml.
+env:
+  NODE_ENV: production
+  LOG_LEVEL: info
+  DB_SSL: require             # Aurora enforces TLS (rds.force_ssl)
+  DB_POOL_MAX: "10"
+  DB_READ_POOL_MAX: "10"
+  AGENT_MODEL_PROVIDER: auto  # Claude when ANTHROPIC_API_KEY is in the integrations secret
+  AGENT_MODEL: claude-opus-5-5
+  AGENT_EFFORT: high
+  AGENT_MAX_STEPS: "6"
+  FLEET_ENABLED: "true"
+  FLEET_EFFORT: low
+  TICKET_DEBOUNCE_MS: "3000"
+  TICKET_LOCK_TTL_MS: "180000"
+  WRITE_ACTIONS_ENABLED: "true"
+  AUTO_EXECUTE_LOW_RISK: "true"
+  # Real providers when the mock is off. Tokens live in the integrations secret.
+  STRIPE_API_BASE: https://api.stripe.com
+  ZENDESK_API_BASE: ""        # https://<subdomain>.zendesk.com
+  INTERNAL_API_BASE: ""       # your internal account / logs API
+
+# Secrets come from AWS Secrets Manager through External Secrets Operator.
+externalSecrets:
+  enabled: true
+  region: us-east-1
+  refreshInterval: 1h
+  # "app" is written by Terraform: DATABASE_URL, DATABASE_READ_URL, REDIS_URL, OPERATOR_TOKENS,
+  # OPERATOR_TOKEN, ZENDESK_WEBHOOK_SECRET, INTERCOM_CLIENT_SECRET, MOCK_WEBHOOK_TOKEN.
+  # "integrations" holds third-party keys you add yourself: ANTHROPIC_API_KEY, STRIPE_SECRET_KEY,
+  # ZENDESK_EMAIL, ZENDESK_API_TOKEN, INTERNAL_API_TOKEN.
+  appSecretName: ""
+  integrationsSecretName: ""
+
+# AWS Load Balancer Controller TargetGroupBindings: register pods into the target groups of the
+# ALB Terraform owns. Empty = no binding (local clusters).
+targetGroups:
+  api: ""                   # receives /api/v1/webhooks/* only
+  web: ""                   # receives everything else (console pages + the /api/* BFF)
+
+api:
+  port: 8000
+  replicas: 2
+  resources:
+    requests: { cpu: 250m, memory: 320Mi }
+    limits: { memory: 768Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 65
+  # Operators hold an SSE stream open (/api/v1/events); give streams and webhooks time to finish.
+  terminationGracePeriodSeconds: 60
+  preStopSleepSeconds: 15
+
+web:
+  port: 3000
+  replicas: 2
+  resources:
+    requests: { cpu: 200m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 65
+  terminationGracePeriodSeconds: 60
+  preStopSleepSeconds: 15
+
+# The AI agent: diagnostic agent + specialist fleet, consuming the Redis ticket queue.
+worker:
+  replicas: 1
+  metricsPort: 9464
+  concurrency: 8              # tickets per pod at once (I/O-bound: waits on Claude and SaaS APIs)
+  resources:
+    requests: { cpu: 250m, memory: 384Mi }
+    limits: { memory: 1Gi }
+  # Event-driven autoscaling (KEDA) on the queue backlog Prometheus scrapes, plus CPU.
+  keda:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 10
+    prometheusAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+    backlogPerPod: 8          # due tickets per worker pod before another pod is added
+    activationBacklog: 0
+    cpuUtilization: 70
+    pollingInterval: 15
+    fallbackReplicas: 2       # used if Prometheus can't be queried
+  # In-flight tickets finish after SIGTERM; worst case is one full agent run (TICKET_LOCK_TTL_MS).
+  terminationGracePeriodSeconds: 200
+
+# Mock Stripe / Zendesk / internal API + the demo ticket composer. It keeps state in memory, so it
+# runs as ONE pod (Recreate) and the scaled API pods don't serve it. Off in production.
+mockSaas:
+  enabled: false
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 512Mi }
+
+# DB migrations in an init container of every api/worker pod. The runner takes a Postgres advisory
+# lock, so concurrent pods apply each migration exactly once.
+migrations:
+  enabled: true
+
+podDisruptionBudget:
+  enabled: true
+  # maxUnavailable (not minAvailable) so a single-replica component never blocks node drains.
+  maxUnavailable: 1
+
+networkPolicy:
+  enabled: true
+  # Load balancer traffic comes from inside the VPC (ALB nodes use VPC addresses).
+  vpcCidr: 10.0.0.0/16
+  monitoringNamespace: monitoring
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+  prometheusRule:
+    enabled: true
+  grafanaDashboard:
+    enabled: true
+  alerts:
+    errorRatePercent: 5
+    p95LatencySeconds: 1.5
+    queueBacklog: 50          # due tickets
+    ticketFailurePercent: 10
+    fallbackPercent: 30
+    approvalsPending: 100
+
+nodeSelector: {}
+tolerations: []

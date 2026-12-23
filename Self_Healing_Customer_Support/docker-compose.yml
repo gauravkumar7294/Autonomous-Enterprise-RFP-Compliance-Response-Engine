@@ -1,0 +1,135 @@
+# Local stack: Postgres + pgvector, Redis, the API (+ in-process mock Stripe / Zendesk / CRM / logs),
+# the ticket worker and the operator console.
+#   cp .env.example .env            # optional: ANTHROPIC_API_KEY to use Claude instead of the offline model
+#   docker compose up -d --build    # console: http://localhost:3000   API: http://localhost:8000
+#   docker compose run --rm seed    # knowledge base (SOPs + known bugs) + reset the mock SaaS
+#   docker compose --profile test run --rm test   # backend + safety tests
+#   docker compose --profile test run --rm eval   # 100-ticket trajectory eval
+#   docker compose --profile monitoring up -d     # Prometheus :9090 + Grafana :3030 (admin/admin)
+# Ports taken? POSTGRES_PORT=5433 REDIS_PORT=6380 API_PORT=8010 WEB_PORT=3010 docker compose up -d --build
+name: copilot
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgres://copilot:copilot@postgres:5432/copilot
+  REDIS_URL: redis://redis:6379
+  API_PUBLIC_URL: http://api:8000
+  WEB_PUBLIC_URL: http://localhost:${WEB_PORT:-3000}
+  # The worker is a separate process: it reaches the mock SaaS over HTTP, like real providers.
+  STRIPE_API_BASE: http://api:8000/mock/stripe
+  ZENDESK_API_BASE: http://api:8000/mock/zendesk
+  INTERNAL_API_BASE: http://api:8000/mock/internal
+  MOCK_WEBHOOK_TARGET: http://api:8000/api/v1/webhooks/mock
+  # Local-stack secrets. NODE_ENV=production refuses "dev-" values, so these are distinct;
+  # real deployments inject random ones from a secret manager.
+  OPERATOR_TOKENS: ${OPERATOR_TOKENS:-operator:compose-local-operator-token}
+  ZENDESK_WEBHOOK_SECRET: ${ZENDESK_WEBHOOK_SECRET:-compose-local-zendesk-secret}
+  INTERCOM_CLIENT_SECRET: ${INTERCOM_CLIENT_SECRET:-compose-local-intercom-secret}
+  MOCK_WEBHOOK_TOKEN: ${MOCK_WEBHOOK_TOKEN:-compose-local-mock-webhook-token}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: copilot
+      POSTGRES_PASSWORD: copilot
+      POSTGRES_DB: copilot
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U copilot"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["${REDIS_PORT:-6379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  migrate:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    command: ["node", "--import", "tsx", "src/db/migrate.ts"]
+    env_file: [{ path: .env, required: false }]
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    env_file: [{ path: .env, required: false }]
+    environment: *backend-env
+    ports: ["${API_PORT:-8000}:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      retries: 20
+
+  worker:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    command: ["node", "--import", "tsx", "src/worker.ts"]
+    env_file: [{ path: .env, required: false }]
+    environment: *backend-env
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    environment:
+      BACKEND_URL: http://api:8000
+      OPERATOR_TOKEN: ${OPERATOR_TOKEN:-compose-local-operator-token}
+    ports: ["${WEB_PORT:-3000}:3000"]
+    depends_on: [api]
+
+  seed:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    command: ["node", "--import", "tsx", "src/scripts/seed.ts"]
+    env_file: [{ path: .env, required: false }]
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    profiles: ["tools"]
+
+  test:
+    build: { context: ., dockerfile: backend/Dockerfile, target: dev }
+    command: ["sh", "-c", "node ../node_modules/vitest/vitest.mjs run && cd ../evals && node ../node_modules/vitest/vitest.mjs run"]
+    profiles: ["test"]
+
+  eval:
+    build: { context: ., dockerfile: backend/Dockerfile, target: dev }
+    working_dir: /app/evals
+    command: ["sh", "-c", "node --import tsx runTrajectoryEval.ts $${EVAL_ARGS:-}"]
+    env_file: [{ path: .env, required: false }]
+    environment:
+      EVAL_ARGS: ${EVAL_ARGS:-}
+    volumes: ["./evals/reports:/app/evals/reports"]
+    profiles: ["test"]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes: ["./deploy/compose/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    depends_on: [api]
+    profiles: ["monitoring"]
+
+  # Same dashboard as the Helm chart ships (namespace label "compose").
+  grafana:
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    entrypoint: ["sh", "-c", "mkdir -p /var/lib/grafana/dashboards && sed -e s/__NAMESPACE__/compose/g -e s/__RELEASE__/copilot/g /dash/grafana-dashboard.json > /var/lib/grafana/dashboards/support-copilot.json && exec /run.sh"]
+    volumes:
+      - ./deploy/compose/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/helm/support-copilot/files:/dash:ro
+    ports: ["${GRAFANA_PORT:-3030}:3000"]
+    depends_on: [prometheus]
+    profiles: ["monitoring"]
+
+volumes:
+  pgdata:

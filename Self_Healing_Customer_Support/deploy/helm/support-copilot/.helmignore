@@ -1,0 +1,4 @@
+# Files not shipped in the packaged chart
+ci/
+*.tgz
+.DS_Store
