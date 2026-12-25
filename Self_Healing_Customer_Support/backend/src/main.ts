@@ -11,6 +11,7 @@ import { operatorRoutes } from "./api/v1/approvals.js";
 import { mockSaasRoutes } from "./api/v1/mockSaas.js";
 import { webhookRoutes } from "./api/v1/webhooks.js";
 import { buildProviders } from "./providers/index.js";
+import { kickDrain } from "./services/serverlessDrain.js";
 import { startWorker } from "./worker.js";
 
 export async function buildApp() {
@@ -19,6 +20,12 @@ export async function buildApp() {
   await app.register(cors, { origin: origins });
 
   registerMetrics(app);
+  if (config.PROCESS_IN_REQUEST) {
+    // No always-on worker: operator traffic also runs any tickets left due in the queue.
+    app.addHook("onResponse", async (req) => {
+      if (req.url.startsWith("/api/v1/") && !req.url.startsWith("/api/v1/webhooks")) kickDrain();
+    });
+  }
   app.get("/healthz", async () => ({ ok: true }));
   app.get("/readyz", async (_req, reply) => {
     try {
@@ -67,7 +74,16 @@ export async function buildApp() {
   return app;
 }
 
-if (process.argv[1]?.replace(/\\/g, "/").endsWith("src/main.ts")) {
+if (process.env.VERCEL) {
+  // Vercel's Fastify runtime takes over listen(). Not awaited at top level: a pending top-level
+  // await would keep the module (and so every request) from ever finishing loading.
+  buildApp()
+    .then((app) => app.listen({ port: config.API_PORT, host: "0.0.0.0" }))
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+} else if (process.argv[1]?.replace(/\\/g, "/").endsWith("src/main.ts")) {
   const app = await buildApp();
   await app.listen({ port: config.API_PORT, host: "0.0.0.0" });
   const stopWorker = config.WORKER_INLINE ? startWorker((m, e) => app.log.info(e ?? {}, m)) : null;

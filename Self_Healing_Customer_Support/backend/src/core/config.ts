@@ -49,6 +49,9 @@ const Env = z.object({
   TICKET_LOCK_TTL_MS: z.coerce.number().int().min(10_000).default(180_000),
   // Run the queue consumer inside the API process (single-process dev). Production runs worker.ts.
   WORKER_INLINE: bool("false"),
+  // Serverless hosts (Vercel) have no always-on worker: run due tickets in the background of the
+  // webhook request that queued them (after the debounce), and on later API traffic.
+  PROCESS_IN_REQUEST: bool("false"),
   // Tickets one worker process runs at once. Beyond this, due tickets wait in the queue, which is
   // the backlog signal KEDA scales the worker Deployment on.
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(8),

@@ -52,6 +52,48 @@ export async function queueDepth(redis: Redis, now = Date.now()): Promise<{ due:
   return { due, scheduled: Math.max(0, total - due) };
 }
 
+/** Locks and dequeues up to `room` due tickets; returns the ids this worker now owns. */
+async function claimDue(redis: Redis, worker: string, lockTtlMs: number, room: number): Promise<string[]> {
+  const claimed: string[] = [];
+  const due = await redis.zrangebyscore(QUEUE_KEY, 0, Date.now(), "LIMIT", 0, room);
+  for (const id of due) {
+    const got = await redis.set(lockKey(id), worker, "PX", lockTtlMs, "NX");
+    if (!got) continue; // another worker is running this ticket; it stays queued for later
+    // Remove only if still due: a follow-up that just pushed the score out must keep its entry.
+    const removed = await redis.eval(ZREM_IF_DUE_LUA, 1, QUEUE_KEY, id, Date.now());
+    if (removed !== 1) {
+      await redis.eval(RELEASE_LUA, 1, lockKey(id), worker);
+      continue;
+    }
+    claimed.push(id);
+  }
+  return claimed;
+}
+
+/**
+ * One-shot drain for serverless hosts (no long-running worker): runs every ticket due now, then
+ * looks again (a follow-up that arrived mid-run re-queued its ticket), for at most `rounds` passes.
+ * Returns the number of tickets run.
+ */
+export async function drainDue(opts: Omit<ConsumerOptions, "pollMs" | "maxInflight"> & { rounds?: number }): Promise<number> {
+  const worker = randomUUID();
+  let ran = 0;
+  for (let round = 0; round < (opts.rounds ?? 3); round++) {
+    const ids = await claimDue(opts.redis, worker, opts.lockTtlMs, opts.batch ?? 10);
+    if (!ids.length) break;
+    await Promise.allSettled(
+      ids.map((id) =>
+        opts
+          .handle(id)
+          .catch((err) => opts.onError?.(id, err))
+          .finally(() => opts.redis.eval(RELEASE_LUA, 1, lockKey(id), worker)),
+      ),
+    );
+    ran += ids.length;
+  }
+  return ran;
+}
+
 /** Starts the consumer loop; calling the result stops it and waits for in-flight runs. */
 export function startConsumer(opts: ConsumerOptions): Consumer {
   const worker = randomUUID();
@@ -63,16 +105,7 @@ export function startConsumer(opts: ConsumerOptions): Consumer {
   const tick = async () => {
     const room = Math.min(opts.batch ?? 10, max - inflight.size);
     if (room <= 0) return; // at capacity: leave due tickets queued (that backlog is the scaling signal)
-    const due = await opts.redis.zrangebyscore(QUEUE_KEY, 0, Date.now(), "LIMIT", 0, room);
-    for (const id of due) {
-      const got = await opts.redis.set(lockKey(id), worker, "PX", opts.lockTtlMs, "NX");
-      if (!got) continue; // another worker is running this ticket; it stays queued for later
-      // Remove only if still due: a follow-up that just pushed the score out must keep its entry.
-      const removed = await opts.redis.eval(ZREM_IF_DUE_LUA, 1, QUEUE_KEY, id, Date.now());
-      if (removed !== 1) {
-        await opts.redis.eval(RELEASE_LUA, 1, lockKey(id), worker);
-        continue;
-      }
+    for (const id of await claimDue(opts.redis, worker, opts.lockTtlMs, room)) {
       const p = opts
         .handle(id)
         .catch((err) => opts.onError?.(id, err))

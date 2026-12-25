@@ -10,6 +10,7 @@ import { pool } from "../../core/database.js";
 import { publish, redis } from "../../core/redisClient.js";
 import { redact, safeEqual, verifyIntercomSignature, verifyZendeskSignature } from "../../core/security.js";
 import * as repo from "../../db/repo.js";
+import { scheduleDrain } from "../../services/serverlessDrain.js";
 import { enqueueTicket, isDuplicateEvent } from "../../services/ticketQueue.js";
 
 type Normalized = { externalId: string; email: string; subject: string; body: string; eventId: string };
@@ -52,6 +53,7 @@ async function ingest(source: repo.TicketSource, n: Normalized, req: FastifyRequ
   });
   await repo.audit(pool, { ticketId: ticket.id, actor: "system", event: "ticket.message_received", payload: { source, event_id: n.eventId, messages: ticket.messages.length } });
   await enqueueTicket(redis(), ticket.id, config.TICKET_DEBOUNCE_MS);
+  if (config.PROCESS_IN_REQUEST) scheduleDrain(config.TICKET_DEBOUNCE_MS + 250);
   await publish({ type: "ticket.updated", ticketId: ticket.id, status: ticket.status });
   req.log.info({ ticketId: ticket.id, source }, "ticket enqueued");
   return reply.code(202).send({ status: "queued", ticket_id: ticket.id });

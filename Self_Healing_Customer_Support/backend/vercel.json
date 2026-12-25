@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastify",
+  "functions": { "index.ts": { "maxDuration": 300 } }
+}
