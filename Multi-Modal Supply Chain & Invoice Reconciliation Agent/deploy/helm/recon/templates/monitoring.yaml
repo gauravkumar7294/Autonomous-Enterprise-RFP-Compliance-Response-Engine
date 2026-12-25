@@ -1,0 +1,138 @@
+{{- $fullname := include "recon.fullname" . }}
+{{- $ns := .Release.Namespace }}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "recon.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
+  endpoints:
+    # api serves /metrics on its http port (not routed publicly); the worker's Temporal runtime
+    # exports on its metrics port.
+    - { port: http, path: /metrics, interval: {{ .Values.monitoring.serviceMonitor.interval }} }
+    - { port: metrics, path: /metrics, interval: {{ .Values.monitoring.serviceMonitor.interval }} }
+{{- end }}
+{{- if .Values.monitoring.prometheusRule.enabled }}
+{{- $a := .Values.monitoring.alerts }}
+{{- /* The copilot chat route is a long-lived SSE stream: keep it out of request-latency maths. */}}
+{{- $sel := printf "namespace=%q, route!~%q" $ns ".*/agent/chat" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "recon.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: recon.recording
+      rules:
+        - record: recon:http_requests:rate5m
+          expr: sum by (route, status_code) (rate(http_request_duration_seconds_count{namespace="{{ $ns }}"}[5m]))
+        - record: recon:http_latency_p95:5m
+          expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $sel -}} }[5m])))
+        - record: recon:activity_schedule_to_start_p95:5m
+          expr: histogram_quantile(0.95, sum by (le) (rate(temporal_activity_schedule_to_start_latency_bucket{namespace="{{ $ns }}"}[5m])))
+    - name: recon.alerts
+      rules:
+        - alert: ReconApiDown
+          expr: sum(up{namespace="{{ $ns }}", service="{{ $fullname }}-api"}) == 0
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: No API pod is being scraped successfully.
+            description: Every api target in {{ $ns }} is down. Check the deployment, readiness probes, Aurora and Temporal connectivity.
+        - alert: ReconWorkerDown
+          expr: sum(up{namespace="{{ $ns }}", service="{{ $fullname }}-worker"}) == 0
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: No Temporal worker is running.
+            description: Documents will queue in Temporal and nothing will be reconciled. Check worker logs and the TEMPORAL_API_KEY secret.
+        - alert: ReconApiHighErrorRate
+          expr: |
+            sum(rate(http_request_duration_seconds_count{namespace="{{ $ns }}", status_code=~"5.."}[5m]))
+              / clamp_min(sum(rate(http_request_duration_seconds_count{namespace="{{ $ns }}"}[5m])), 1e-9)
+              * 100 > {{ $a.errorRatePercent }}
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: API 5xx error rate is above {{ $a.errorRatePercent }}%.
+            description: '{{ "{{" }} $value | printf "%.1f" {{ "}}" }}% of API requests fail with 5xx.'
+        - alert: ReconApiHighLatency
+          expr: recon:http_latency_p95:5m > {{ $a.p95LatencySeconds }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: API p95 latency is above {{ $a.p95LatencySeconds }}s.
+            description: 'p95 latency is {{ "{{" }} $value | printf "%.2f" {{ "}}" }}s. Check Aurora load (reader autoscaling), pod CPU and whether the HPA is at max.'
+        - alert: ReconDbPoolSaturated
+          expr: max by (pool) (db_pool_connections{namespace="{{ $ns }}", state="waiting"}) > 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Queries are waiting for a free {{ "{{" }} $labels.pool {{ "}}" }} database connection.'
+            description: Raise DB_POOL_MAX / DB_READ_POOL_MAX (within the Aurora connection limit) or add api replicas.
+        - alert: ReconCopilotErrors
+          expr: |
+            sum(rate(recon_agent_requests_total{namespace="{{ $ns }}", outcome="error"}[15m]))
+              / clamp_min(sum(rate(recon_agent_requests_total{namespace="{{ $ns }}", outcome=~"ok|refused|error"}[15m])), 1e-9) > 0.2
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: More than 20% of AP Copilot conversations are failing.
+            description: Usual causes are an invalid or rate-limited ANTHROPIC_API_KEY, or an API outage. Reconciliation itself is unaffected.
+        - alert: ReconActivityFailures
+          expr: sum(rate(temporal_activity_execution_failed_total{namespace="{{ $ns }}"}[15m])) * 60 > {{ $a.activityFailuresPerMinute }}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Temporal activities are failing more than {{ $a.activityFailuresPerMinute }} times a minute.
+            description: Temporal retries them, but persistent failures mean extraction (Claude API), the ERP or S3 is unhealthy. Check worker logs.
+        - alert: ReconWorkerBacklog
+          expr: recon:activity_schedule_to_start_p95:5m > {{ $a.scheduleToStartSeconds }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: Activities wait more than {{ $a.scheduleToStartSeconds }}s for a worker.
+            description: Workers aren't keeping up. Check whether KEDA has the worker at maxReplicas or nodes can't be added.
+        - alert: ReconTriageBacklog
+          expr: max(recon_business_state{namespace="{{ $ns }}", metric="documents_needs_triage"}) > {{ $a.triageBacklog }}
+          for: 1h
+          labels: { severity: info, team: accounts-payable }
+          annotations:
+            summary: More than {{ $a.triageBacklog }} documents are waiting for manual triage.
+        - alert: ReconExceptionBacklog
+          expr: max(recon_business_state{namespace="{{ $ns }}", metric="open_exceptions"}) > {{ $a.exceptionBacklog }}
+          for: 4h
+          labels: { severity: info, team: accounts-payable }
+          annotations:
+            summary: More than {{ $a.exceptionBacklog }} reconciliation exceptions are open.
+        - alert: ReconAutoscalerAtMax
+          expr: |
+            kube_horizontalpodautoscaler_status_current_replicas{namespace="{{ $ns }}"}
+              >= kube_horizontalpodautoscaler_spec_max_replicas{namespace="{{ $ns }}"}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ "{{" }} $labels.horizontalpodautoscaler {{ "}}" }} has been at its maximum replicas for 15 minutes.'
+            description: Raise maxReplicas (and check node capacity), or requests will start to queue.
+{{- end }}
+{{- if .Values.monitoring.grafanaDashboard.enabled }}
+---
+# Picked up by the Grafana sidecar of kube-prometheus-stack (label grafana_dashboard=1).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-dashboard
+  labels:
+    {{- include "recon.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  recon.json: |-
+{{ .Files.Get "files/grafana-dashboard.json" | replace "__NAMESPACE__" $ns | indent 4 }}
+{{- end }}

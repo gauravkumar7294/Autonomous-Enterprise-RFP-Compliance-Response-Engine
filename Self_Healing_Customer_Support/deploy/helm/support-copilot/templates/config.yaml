@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount.name }}
+  labels: {{- include "sc.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+{{- /* Derived defaults first, then .Values.env (including the SSM-published env) overrides them. */}}
+{{- $api := include "sc.apiUrl" . }}
+{{- $env := dict
+  "API_PORT" (toString .Values.api.port)
+  "API_PUBLIC_URL" .Values.publicUrl
+  "WEB_PUBLIC_URL" .Values.publicUrl
+  "WORKER_CONCURRENCY" (toString .Values.worker.concurrency)
+  "WORKER_METRICS_PORT" (toString .Values.worker.metricsPort)
+  "WORKER_INLINE" "false"
+  "MOCK_SAAS_ENABLED" (toString .Values.mockSaas.enabled)
+  "MOCK_SAAS_SERVE" "false"
+  "MOCK_WEBHOOK_TARGET" (printf "%s/api/v1/webhooks/mock" $api)
+}}
+{{- $env = mergeOverwrite $env .Values.env }}
+{{- if .Values.mockSaas.enabled }}
+{{- /* Demo mode: every SaaS call goes to the single mock pod, whatever the env says. */}}
+{{- $mock := include "sc.mockUrl" . }}
+{{- $env = mergeOverwrite $env (dict
+  "STRIPE_API_BASE" (printf "%s/mock/stripe" $mock)
+  "ZENDESK_API_BASE" (printf "%s/mock/zendesk" $mock)
+  "INTERNAL_API_BASE" (printf "%s/mock/internal" $mock)
+) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sc.fullname" . }}-config
+  labels: {{- include "sc.labels" . | nindent 4 }}
+data:
+  {{- range $k, $v := $env }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+{{- if .Values.externalSecrets.enabled }}
+---
+# Namespaced store: uses the External Secrets controller's own AWS identity (EKS Pod Identity),
+# which Terraform scopes to this environment's secrets only.
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: {{ include "sc.fullname" . }}-aws
+  labels: {{- include "sc.labels" . | nindent 4 }}
+spec:
+  provider:
+    aws:
+      service: SecretsManager
+      region: {{ .Values.externalSecrets.region }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ include "sc.fullname" . }}-secrets
+  labels: {{- include "sc.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.externalSecrets.refreshInterval }}
+  secretStoreRef:
+    kind: SecretStore
+    name: {{ include "sc.fullname" . }}-aws
+  target:
+    name: {{ include "sc.secretName" . }}
+    creationPolicy: Owner
+  dataFrom:
+    - extract:
+        key: {{ required "externalSecrets.appSecretName is required" .Values.externalSecrets.appSecretName }}
+    {{- with .Values.externalSecrets.integrationsSecretName }}
+    - extract:
+        key: {{ . }}
+    {{- end }}
+{{- end }}

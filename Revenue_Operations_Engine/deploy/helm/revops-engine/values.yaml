@@ -1,0 +1,355 @@
+# =====================================================================================
+#  Revenue Operations Engine - Helm chart defaults
+#
+#  Release name: revops      Namespace: revops
+#    helm upgrade --install revops deploy/helm/revops-engine -n revops --create-namespace \
+#      -f deploy/helm/revops-engine/values-production.yaml \
+#      --set image.registry=$ECR_REGISTRY --set image.tag=$GIT_SHA
+#
+#  Layering: values.yaml (this file) <- values-<env>.yaml <- --set flags from CI/CD.
+#  This chart never contains secret values. Every secret lives in AWS Secrets Manager
+#  and reaches the cluster through External Secrets Operator (see "secrets" below).
+# =====================================================================================
+
+image:
+  # Container registry, e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com. Empty = local images
+  # (kind). CI sets it with --set image.registry=$ECR_REGISTRY.
+  registry: ""
+  apiRepository: revops-engine-api
+  webRepository: revops-engine-web
+  # Git SHA, set by CI with --set image.tag=<sha>. Empty falls back to Chart.appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# Public URLs (the CloudFront domains in front of the ALB).
+publicUrl: https://revops.example.com
+n8nPublicUrl: https://n8n.revops.example.com/
+
+serviceAccount:
+  create: true
+  name: revops-engine
+  # IRSA: IAM role Terraform creates for the app pods (e.g. S3, SES). Example:
+  #   eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/revops-production-app
+  annotations: {}
+
+# ------------------------------------------------------------------------------------
+# Secrets. The chart reads ONE Kubernetes Secret (existingSecret) and never writes values.
+# Keys the app expects in it (all optional except the first two in production):
+#   INTERNAL_API_KEY       shared key: console BFF + n8n -> API (x-api-key)
+#   N8N_ENCRYPTION_KEY     encrypts n8n credentials; never change it after first boot
+#   DATABASE_URL           external mode only: Aurora WRITER url  postgres://user:pass@writer:5432/revops
+#   DATABASE_READ_URL      external mode only: Aurora READER url (comma-separated list allowed)
+#   N8N_DB_HOST / N8N_DB_USER / N8N_DB_PASSWORD   external mode only: n8n's Postgres login (database "n8n")
+#   REDIS_PASSWORD         only if redis.external.passwordKey points to it
+#   ANTHROPIC_API_KEY, APOLLO_API_KEY, PERPLEXITY_API_KEY, HUBSPOT_ACCESS_TOKEN,
+#   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, RESEND_API_KEY, CALCOM_API_KEY,
+#   CALCOM_WEBHOOK_SECRET, SLACK_BOT_TOKEN, SLACK_SIGNING_SECRET   integrations (mock when empty)
+# ------------------------------------------------------------------------------------
+secrets:
+  existingSecret: revops-secrets
+
+externalSecrets:
+  # Creates an ExternalSecret that syncs AWS Secrets Manager -> secrets.existingSecret.
+  enabled: false
+  clusterSecretStore: aws-secrets-manager
+  # Secrets Manager secret name (JSON object, one property per key above): revops/<env>/app
+  remoteKey: ""
+  refreshInterval: 1h
+
+# Non-secret configuration -> ConfigMap, loaded by the API and the migration Job.
+env:
+  NODE_ENV: production
+  STORE: postgres
+  LLM_PROVIDER: auto
+  LLM_MODEL: claude-sonnet-5-5
+  LLM_EFFORT: medium
+  # Connections per API pod (per pool). Budget: maxReplicas x DB_POOL_MAX must fit behind the pooler.
+  DB_POOL_MAX: "10"
+  TIER1_MIN_SCORE: "80"
+  TIER2_MIN_SCORE: "50"
+  HITL_CONFIDENCE_THRESHOLD: "0.8"
+  COMPANY_NAME: Northwind AI
+  SENDER_NAME: Alex
+  SALES_TIMEZONE: America/New_York
+  BUSINESS_HOURS_START: "9"
+  BUSINESS_HOURS_END: "17"
+  PRICING_PAGE_URL: https://example.com/pricing
+  HUBSPOT_PIPELINE_ID: default
+  SLACK_CHANNEL: "#sales-review"
+  EMAIL_FROM: Alex <alex@example.com>
+  CALCOM_BOOKING_LINK: https://cal.com/your-team/intro
+  TWILIO_WHATSAPP_FROM: whatsapp:+14155238886
+  # Kill switch for all outbound WhatsApp + email.
+  OUTBOUND_ENABLED: "true"
+
+# ------------------------------------------------------------------------------------
+# Database
+#   external       Aurora PostgreSQL from Terraform. DATABASE_URL (writer) and DATABASE_READ_URL
+#                  (reader endpoint, load-balances across Aurora replicas) come from the secret.
+#   cloudnative-pg In-cluster CloudNativePG Cluster: 1 primary + N-1 streaming read replicas,
+#                  PgBouncer poolers for rw and ro. Needs the CNPG operator installed.
+# ------------------------------------------------------------------------------------
+database:
+  mode: external
+  name: revops
+  n8nDatabase: n8n
+  external:
+    # Aurora enforces TLS on newer engine versions; n8n then needs SSL on.
+    n8nSsl: true
+  cnpg:
+    instances: 3              # 1 primary + 2 read replicas (horizontal read scaling)
+    imageName: ""             # empty = operator default, e.g. ghcr.io/cloudnative-pg/postgresql:17
+    storage:
+      size: 20Gi
+      storageClass: ""        # empty = cluster default (gp3 on EKS)
+    walStorage:
+      enabled: false
+      size: 10Gi
+    resources:
+      requests: { cpu: 500m, memory: 1Gi }
+      limits: { memory: 2Gi }
+    parameters:
+      max_connections: "300"
+      shared_buffers: 256MB
+    # Spread instances over zones; "required" refuses to co-locate two instances in one zone.
+    podAntiAffinityType: preferred
+    poolers:
+      rw:
+        instances: 2
+        # session mode on purpose: the API takes a session-level advisory lock while migrating
+        # on boot. Transaction mode would leak that lock across clients.
+        poolMode: session
+        parameters: { max_client_conn: "1000", default_pool_size: "80" }
+      ro:
+        instances: 2
+        poolMode: transaction
+        parameters: { max_client_conn: "2000", default_pool_size: "40" }
+    # IRSA role for the Postgres pods (S3 backups). Annotation goes on the CNPG-managed SA.
+    serviceAccountAnnotations: {}
+    backup:
+      enabled: false
+      # plugin = Barman Cloud Plugin (current CNPG); barmanObjectStore = legacy in-tree backups.
+      method: plugin
+      destinationPath: ""     # s3://my-bucket/revops/<env>
+      s3:
+        inheritFromIAMRole: true   # credentials + region from IRSA (serviceAccountAnnotations)
+      retentionPolicy: 30d
+      schedule: "0 0 3 * * *" # six-field cron (seconds first): daily 03:00 UTC
+
+# ------------------------------------------------------------------------------------
+# Database migrations: a Helm hook Job runs `node --import tsx src/db/migrate.ts`.
+# First install: post-install (the DB and Secret exist by then). Upgrades: pre-upgrade, so the
+# schema is migrated before new pods roll out. The runner holds a Postgres advisory lock,
+# so it is also safe that API pods migrate on boot.
+# ------------------------------------------------------------------------------------
+migrations:
+  enabled: true
+  attempts: 60                # retries every 5s while the database comes up
+  activeDeadlineSeconds: 600
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+# ------------------------------------------------------------------------------------
+# Node placement. Cluster-level node autoscaling is Karpenter (installed by Terraform): pods that
+# cannot be scheduled make Karpenter launch a right-sized node in ~60s and empty nodes are
+# consolidated. To pin to a Karpenter NodePool, e.g.:
+#   nodeSelector: { karpenter.sh/nodepool: general }
+#   tolerations: [{ key: workload, value: revops, effect: NoSchedule }]
+# ------------------------------------------------------------------------------------
+nodeSelector: {}
+tolerations: []
+
+topologySpread:
+  enabled: true
+  # ScheduleAnyway keeps pods schedulable if a zone is out of capacity.
+  whenUnsatisfiable: ScheduleAnyway
+
+# ------------------------------------------------------------------ API (Fastify, port 8000)
+api:
+  replicas: 2
+  port: 8000
+  probes:
+    livenessPath: /healthz
+    readinessPath: /readyz
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 768Mi }
+  terminationGracePeriodSeconds: 45
+  preStopSleepSeconds: 20
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 65
+    targetMemoryUtilizationPercentage: 80
+    # Custom metric revops_http_requests_per_second (per pod) served by prometheus-adapter.
+    # Adapter rule (prometheus-adapter values -> rules.custom):
+    #   - seriesQuery: 'revops_http_requests_total{namespace!="",pod!=""}'
+    #     resources: { overrides: { namespace: { resource: namespace }, pod: { resource: pod } } }
+    #     name: { matches: "^(.*)_total$", as: "${1}_per_second" }
+    #     metricsQuery: 'sum(rate(<<.Series>>{<<.LabelMatchers>>}[2m])) by (<<.GroupBy>>)'
+    requestsPerSecond:
+      enabled: false
+      targetAverageValue: "50"
+    scaleDownStabilizationSeconds: 300
+
+# ------------------------------------------------------------------ Web console (Next.js, port 3000)
+web:
+  replicas: 2
+  port: 3000
+  resources:
+    requests: { cpu: 200m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  terminationGracePeriodSeconds: 40
+  preStopSleepSeconds: 20
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 65
+    scaleDownStabilizationSeconds: 300
+
+# ------------------------------------------------------------------ n8n (queue mode)
+# main    : editor UI, triggers/schedules, API. Exactly ONE replica (several mains would fire every
+#           cron trigger twice), so it uses the Recreate strategy.
+# webhook : stateless webhook processors (`n8n webhook`) behind /webhook/*. Scale horizontally.
+# worker  : execute workflows pulled from the Redis queue. Scale horizontally (KEDA or CPU HPA).
+n8n:
+  enabled: true
+  image:
+    repository: n8nio/n8n
+    tag: "2.50.18"
+    pullPolicy: IfNotPresent
+  port: 5678
+  timezone: America/New_York
+  # Extra plain env vars for all n8n processes.
+  extraEnv: {}
+  main:
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 1Gi }
+  webhook:
+    enabled: true
+    replicas: 1
+    resources:
+      requests: { cpu: 200m, memory: 384Mi }
+      limits: { memory: 768Mi }
+    autoscaling:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 70
+  worker:
+    replicas: 1
+    concurrency: 10           # executions per worker pod
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    terminationGracePeriodSeconds: 120   # let running executions finish
+    autoscaling:
+      # CPU HPA, used when keda.enabled is false.
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 5
+      targetCPUUtilizationPercentage: 70
+  # One-shot Job that imports n8n_workflows/*.json (copied into files/n8n-workflows/) and publishes
+  # the workflows that need no credentials. Re-runs update in place (stable workflow ids).
+  importWorkflows:
+    enabled: true
+    publishIds: [revopsWf01engine, revopsWf02engine, revopsWf04engine]
+
+# KEDA scales n8n workers on Redis queue length (bull:jobs:wait). Needs the KEDA operator.
+keda:
+  enabled: false
+  namespace: keda
+  minReplicas: 1
+  maxReplicas: 10
+  listLength: "10"            # waiting executions per worker pod
+  pollingInterval: 15
+  cooldownPeriod: 300
+
+# ------------------------------------------------------------------ Redis (n8n queue)
+redis:
+  # In-cluster single Redis for the n8n queue (only n8n and KEDA may reach it - NetworkPolicy).
+  enabled: true
+  image: redis:8-alpine
+  persistence:
+    enabled: true
+    size: 2Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  # Use ElastiCache (or any Redis) instead: set redis.enabled=false and fill this in.
+  external:
+    host: ""
+    port: 6379
+    tls: false
+    passwordKey: ""           # key in secrets.existingSecret, e.g. REDIS_PASSWORD
+
+# ------------------------------------------------------------------ Networking
+ingress:
+  enabled: false
+  className: alb
+  # Main host (console + webhooks). Empty = match any host.
+  host: ""
+  # Separate host for n8n webhooks (and optionally the editor). Empty = n8n not exposed.
+  n8nHost: ""
+  # Expose the n8n editor UI publicly (n8n has its own login). false = webhooks only; use
+  #   kubectl -n revops port-forward svc/revops-n8n 5678
+  exposeN8nEditor: false
+  alb:
+    scheme: internet-facing
+    groupName: revops
+    certificateArn: ""        # ACM certificate ARN (Terraform output origin_certificate_arn)
+    securityGroupId: ""       # Terraform output alb_security_group_id (CloudFront-only ingress)
+    sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    idleTimeoutSeconds: 60
+    deregistrationDelaySeconds: 20
+    deletionProtection: false
+    extraAnnotations: {}
+  # CloudFront adds a secret header to every origin request; the ALB rules only match when it is
+  # present (everything else gets the ALB default 404). The value is a secret: pass it from CI,
+  #   --set ingress.originVerifyHeader.value=$ORIGIN_VERIFY_SECRET   (never commit it).
+  originVerifyHeader:
+    enabled: false
+    name: X-Origin-Verify
+    value: ""
+  # nginx / other controllers (kind): plain annotations, no ALB ones.
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  # ALB (target-type ip) traffic arrives from VPC addresses.
+  vpcCidr: 10.0.0.0/16
+  # Namespace label of the ingress controller when it runs in-cluster (nginx). Empty = use vpcCidr.
+  ingressControllerNamespace: ""
+  monitoringNamespace: monitoring
+  cnpgOperatorNamespace: cnpg-system
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+# ------------------------------------------------------------------ Monitoring (kube-prometheus-stack)
+monitoring:
+  # Extra labels so the Prometheus operator selects these objects.
+  labels:
+    release: kube-prometheus-stack
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+  prometheusRule:
+    enabled: false
+  grafanaDashboard:
+    enabled: false
+    # Namespace the Grafana sidecar watches. Empty = release namespace.
+    namespace: ""
+  alerts:
+    error5xxRatio: 0.05
+    p95LatencySeconds: 1
+    hitlBacklog: 20
+    llmFailureRatio: 0.25
+    replicaLagSeconds: 30

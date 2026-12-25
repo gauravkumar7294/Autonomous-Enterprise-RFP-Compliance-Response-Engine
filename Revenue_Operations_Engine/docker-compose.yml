@@ -1,0 +1,125 @@
+# Revenue Operations Engine: Postgres + the TypeScript engine + the Next.js console + n8n.
+#   cp .env.example .env               # add only the keys you have; everything else is mocked
+#   docker compose up -d --build
+#   console: http://localhost:3000   engine: http://localhost:8000/healthz   n8n: http://localhost:5678
+# Ports taken? POSTGRES_PORT=5433 API_PORT=8010 WEB_PORT=3010 N8N_PORT=5679 docker compose up -d --build
+# Monitoring (optional): docker compose --profile monitoring up -d
+#   Prometheus: http://localhost:9090   Grafana: http://localhost:3001 (anonymous viewer; admin/admin, local only)
+name: revops
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: revops
+      POSTGRES_PASSWORD: revops
+      POSTGRES_DB: revops
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/01-n8n.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U revops"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile, target: runtime }
+    env_file: [{ path: .env, required: false }]
+    environment:
+      STORE: postgres
+      DATABASE_URL: postgres://revops:revops@postgres:5432/revops
+      NODE_ENV: ${NODE_ENV:-development}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-local-dev-internal-key}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+    ports: ["${API_PORT:-8000}:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    environment:
+      ENGINE_URL: http://api:8000
+      ENGINE_API_KEY: ${INTERNAL_API_KEY:-local-dev-internal-key}
+    ports: ["${WEB_PORT:-3000}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  # One-shot: imports n8n_workflows/*.json into n8n, then exits.
+  n8n-import:
+    image: n8nio/n8n:latest
+    # Import (stable ids => re-runs update in place), then publish the workflows that need no
+    # credentials. 03 (Twilio reply handler) needs a Basic Auth credential: publish it in the UI.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        n8n import:workflow --separate --input=/workflows &&
+        n8n publish:workflow --id=revopsWf01engine &&
+        n8n publish:workflow --id=revopsWf02engine &&
+        n8n publish:workflow --id=revopsWf04engine
+    environment: &n8n-env
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: revops
+      DB_POSTGRESDB_PASSWORD: revops
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-local-dev-n8n-encryption-key}
+      GENERIC_TIMEZONE: ${SALES_TIMEZONE:-America/New_York}
+      # The workflows read these with $env.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      REVOPS_API_URL: http://api:8000
+      REVOPS_API_KEY: ${INTERNAL_API_KEY:-local-dev-internal-key}
+      N8N_INTERNAL_URL: http://n8n:5678
+      WEBHOOK_URL: ${N8N_PUBLIC_URL:-http://localhost:5678/}
+    volumes: ["./n8n_workflows:/workflows:ro"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  n8n:
+    image: n8nio/n8n:latest
+    environment: *n8n-env
+    ports: ["${N8N_PORT:-5678}:5678"]
+    volumes: ["n8ndata:/home/node/.n8n"]
+    depends_on:
+      n8n-import: { condition: service_completed_successfully }
+      api: { condition: service_healthy }
+
+  # ── Monitoring (profile "monitoring": not started by a plain `docker compose up`) ──
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+    depends_on:
+      api: { condition: service_started }
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    profiles: ["monitoring"]
+    environment:
+      # Local development only: never reuse these settings outside your machine.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/revops-engine.json
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["${GRAFANA_PORT:-3001}:3000"]
+    depends_on:
+      prometheus: { condition: service_started }
+
+volumes:
+  pgdata:
+  n8ndata:
+  promdata:
+  grafanadata:

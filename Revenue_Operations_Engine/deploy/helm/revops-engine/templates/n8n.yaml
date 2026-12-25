@@ -1,0 +1,264 @@
+{{- if .Values.n8n.enabled }}
+{{- $fullname := include "revops.fullname" . }}
+# ------------------------------------------------------------------ n8n MAIN (editor, triggers)
+# Exactly one replica: a second main would fire every schedule/cron trigger twice. Recreate
+# (not RollingUpdate) guarantees two mains never overlap during a deploy; webhooks keep flowing
+# through the separate webhook processors and queued executions wait in Redis meanwhile.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-n8n
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    app.kubernetes.io/component: n8n
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "revops.selectorLabels" (dict "ctx" . "component" "n8n") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "revops.podLabels" (dict "ctx" . "component" "n8n") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext: {{- include "revops.podSecurityContext" . | nindent 8 }}
+      {{- include "revops.scheduling" . | nindent 6 }}
+      containers:
+        - name: n8n
+          image: {{ include "revops.n8nImage" . }}
+          imagePullPolicy: {{ .Values.n8n.image.pullPolicy }}
+          args: ["start"]
+          ports:
+            - { name: http, containerPort: {{ .Values.n8n.port }} }
+          env:
+            {{- include "revops.n8nEnv" . | nindent 12 }}
+            {{- if .Values.n8n.webhook.enabled }}
+            # Production webhooks are served by the webhook processors, not by main.
+            - { name: N8N_DISABLE_PRODUCTION_MAIN_PROCESS, value: "true" }
+            {{- end }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /healthz/readiness, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 4
+          resources: {{- toYaml .Values.n8n.main.resources | nindent 12 }}
+          securityContext: {{- include "revops.containerSecurityContext" . | nindent 12 }}
+          volumeMounts: {{- include "revops.n8nVolumeMounts" . | nindent 12 }}
+      volumes: {{- include "revops.n8nVolumes" . | nindent 8 }}
+{{- if .Values.n8n.webhook.enabled }}
+---
+# ------------------------------------------------------------------ n8n WEBHOOK processors
+# Stateless: receive /webhook/* calls (Twilio, Cal.com, email inbound) and enqueue executions.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-n8n-webhook
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    app.kubernetes.io/component: n8n-webhook
+spec:
+  {{- if not .Values.n8n.webhook.autoscaling.enabled }}
+  replicas: {{ .Values.n8n.webhook.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 25%, maxUnavailable: 0 }
+  selector:
+    matchLabels: {{- include "revops.selectorLabels" (dict "ctx" . "component" "n8n-webhook") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "revops.podLabels" (dict "ctx" . "component" "n8n-webhook") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40
+      securityContext: {{- include "revops.podSecurityContext" . | nindent 8 }}
+      {{- include "revops.spread" (dict "ctx" . "component" "n8n-webhook") | nindent 6 }}
+      {{- include "revops.scheduling" . | nindent 6 }}
+      containers:
+        - name: n8n-webhook
+          image: {{ include "revops.n8nImage" . }}
+          imagePullPolicy: {{ .Values.n8n.image.pullPolicy }}
+          args: ["webhook"]
+          ports:
+            - { name: http, containerPort: {{ .Values.n8n.port }} }
+          env: {{- include "revops.n8nEnv" . | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /healthz/readiness, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 4
+          lifecycle:
+            preStop:
+              sleep: { seconds: 20 }
+          resources: {{- toYaml .Values.n8n.webhook.resources | nindent 12 }}
+          securityContext: {{- include "revops.containerSecurityContext" . | nindent 12 }}
+          volumeMounts: {{- include "revops.n8nVolumeMounts" . | nindent 12 }}
+      volumes: {{- include "revops.n8nVolumes" . | nindent 8 }}
+{{- end }}
+---
+# ------------------------------------------------------------------ n8n WORKERS
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-n8n-worker
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    app.kubernetes.io/component: n8n-worker
+spec:
+  {{- if not (or .Values.keda.enabled .Values.n8n.worker.autoscaling.enabled) }}
+  replicas: {{ .Values.n8n.worker.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 25%, maxUnavailable: 0 }
+  selector:
+    matchLabels: {{- include "revops.selectorLabels" (dict "ctx" . "component" "n8n-worker") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "revops.podLabels" (dict "ctx" . "component" "n8n-worker") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.n8n.worker.terminationGracePeriodSeconds }}
+      securityContext: {{- include "revops.podSecurityContext" . | nindent 8 }}
+      {{- include "revops.spread" (dict "ctx" . "component" "n8n-worker") | nindent 6 }}
+      {{- include "revops.scheduling" . | nindent 6 }}
+      containers:
+        - name: n8n-worker
+          image: {{ include "revops.n8nImage" . }}
+          imagePullPolicy: {{ .Values.n8n.image.pullPolicy }}
+          args: ["worker", "--concurrency={{ .Values.n8n.worker.concurrency }}"]
+          ports:
+            # Health + metrics server (QUEUE_HEALTH_CHECK_ACTIVE).
+            - { name: http, containerPort: {{ .Values.n8n.port }} }
+          env:
+            {{- include "revops.n8nEnv" . | nindent 12 }}
+            - { name: QUEUE_HEALTH_CHECK_PORT, value: {{ .Values.n8n.port | quote }} }
+            # Seconds n8n waits for running executions on SIGTERM.
+            - { name: N8N_GRACEFUL_SHUTDOWN_TIMEOUT, value: {{ sub .Values.n8n.worker.terminationGracePeriodSeconds 10 | quote }} }
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /healthz/readiness, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 4
+          resources: {{- toYaml .Values.n8n.worker.resources | nindent 12 }}
+          securityContext: {{- include "revops.containerSecurityContext" . | nindent 12 }}
+          volumeMounts: {{- include "revops.n8nVolumeMounts" . | nindent 12 }}
+      volumes: {{- include "revops.n8nVolumes" . | nindent 8 }}
+{{- if .Values.n8n.importWorkflows.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-n8n-workflows
+  labels: {{- include "revops.labels" . | nindent 4 }}
+data:
+  {{- range $path, $_ := .Files.Glob "files/n8n-workflows/*.json" }}
+  {{ base $path }}: |-
+{{ $.Files.Get $path | indent 4 }}
+  {{- end }}
+---
+# Imports the workflows after every install/upgrade (stable ids => updates in place), then
+# publishes the ones that need no credentials. 03 (Twilio reply handler) needs a Basic Auth
+# credential: create it and publish 03 in the n8n editor.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fullname }}-n8n-import
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    app.kubernetes.io/component: n8n-import
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {{- include "revops.podLabels" (dict "ctx" . "component" "n8n-import") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "revops.podSecurityContext" . | nindent 8 }}
+      {{- include "revops.scheduling" . | nindent 6 }}
+      initContainers:
+        # Wait until n8n main is up, so its own DB migrations have finished first.
+        - name: wait-for-n8n
+          image: {{ include "revops.n8nImage" . }}
+          imagePullPolicy: {{ .Values.n8n.image.pullPolicy }}
+          command:
+            - node
+            - -e
+            - |
+              const url = "http://{{ $fullname }}-n8n:{{ .Values.n8n.port }}/healthz/readiness";
+              const end = Date.now() + 600000;
+              (async () => {
+                while (Date.now() < end) {
+                  try { if ((await fetch(url)).ok) process.exit(0); } catch {}
+                  await new Promise((r) => setTimeout(r, 5000));
+                }
+                process.exit(1);
+              })();
+          securityContext: {{- include "revops.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 128Mi }
+      containers:
+        - name: import
+          image: {{ include "revops.n8nImage" . }}
+          imagePullPolicy: {{ .Values.n8n.image.pullPolicy }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - >-
+              n8n import:workflow --separate --input=/workflows
+              {{- range .Values.n8n.importWorkflows.publishIds }} && n8n publish:workflow --id={{ . }}{{- end }}
+          env: {{- include "revops.n8nEnv" . | nindent 12 }}
+          securityContext: {{- include "revops.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 768Mi }
+          volumeMounts:
+            {{- include "revops.n8nVolumeMounts" . | nindent 12 }}
+            - { name: workflows, mountPath: /workflows, readOnly: true }
+      volumes:
+        {{- include "revops.n8nVolumes" . | nindent 8 }}
+        - name: workflows
+          configMap: { name: {{ $fullname }}-n8n-workflows }
+{{- end }}
+{{- end }}

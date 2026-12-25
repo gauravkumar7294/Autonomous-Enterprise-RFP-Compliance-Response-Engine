@@ -1,0 +1,23 @@
+# Weekly dependency updates as pull requests (CI runs on each one).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /rfp-compliance-engine
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 10
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: [/rfp-compliance-engine/backend, /rfp-compliance-engine/frontend]
+    schedule: { interval: weekly }
+  - package-ecosystem: terraform
+    directories:
+      - /rfp-compliance-engine/infra/terraform/bootstrap
+      - /rfp-compliance-engine/infra/terraform/modules/platform
+      - /rfp-compliance-engine/infra/terraform/envs/staging
+      - /rfp-compliance-engine/infra/terraform/envs/production
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

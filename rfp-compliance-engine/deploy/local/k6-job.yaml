@@ -1,0 +1,19 @@
+# In-cluster load test through the edge (CDN/ALB stand-in). Create the script ConfigMap first:
+#   kubectl -n rfp-infra create configmap k6-script --from-file=loadtest/k6-autoscaling.js
+# then: kubectl apply -f deploy/local/k6-job.yaml ; kubectl -n rfp-infra logs -f job/k6-load
+apiVersion: batch/v1
+kind: Job
+metadata: { name: k6-load, namespace: rfp-infra }
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: k6
+          image: grafana/k6:latest
+          args: [run, --stage, "1m:100", --stage, "4m:300", --stage, "1m:0",
+                 -e, "BASE_URL=http://edge.rfp-infra.svc.cluster.local:8080", /scripts/k6-autoscaling.js]
+          volumeMounts: [{ name: script, mountPath: /scripts }]
+      volumes: [{ name: script, configMap: { name: k6-script } }]

@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.local
+coverage/
+*.tsbuildinfo
+.vitest/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Terraform (deploy/terraform) - keep .terraform.lock.hcl committed
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log

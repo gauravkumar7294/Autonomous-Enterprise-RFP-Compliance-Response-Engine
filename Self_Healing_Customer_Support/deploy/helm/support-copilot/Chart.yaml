@@ -1,0 +1,7 @@
+apiVersion: v2
+name: support-copilot
+description: Self-healing customer support copilot - API (webhooks + operator API), AI agent worker, operator console, optional mock SaaS
+type: application
+version: 1.0.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"

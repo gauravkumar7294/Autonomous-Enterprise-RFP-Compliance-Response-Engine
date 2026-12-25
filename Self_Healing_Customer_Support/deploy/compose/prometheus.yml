@@ -1,0 +1,10 @@
+# Prometheus for the docker compose stack (profile "monitoring"). On Kubernetes the chart's
+# ServiceMonitor does this instead.
+global:
+  scrape_interval: 15s
+rule_files: []
+scrape_configs:
+  - job_name: api
+    static_configs: [{ targets: ["api:8000"], labels: { namespace: compose, service: copilot-api } }]
+  - job_name: worker
+    static_configs: [{ targets: ["worker:9464"], labels: { namespace: compose, service: copilot-worker } }]

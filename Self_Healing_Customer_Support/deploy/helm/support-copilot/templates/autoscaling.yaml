@@ -1,0 +1,110 @@
+{{- $fullname := include "sc.fullname" . }}
+{{- range $name := list "api" "web" }}
+{{- $c := index $.Values $name }}
+{{- if $c.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-{{ $name }}
+  labels: {{- include "sc.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullname }}-{{ $name }}
+  minReplicas: {{ $c.autoscaling.minReplicas }}
+  maxReplicas: {{ $c.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $c.autoscaling.targetCPUUtilizationPercentage }}
+    {{- with $c.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ . }}
+    {{- end }}
+  behavior:
+    # Scale up fast on a traffic spike...
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+        - { type: Pods, value: 4, periodSeconds: 30 }
+    # ...scale down slowly so short dips don't cause churn.
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - { type: Percent, value: 25, periodSeconds: 60 }
+{{- end }}
+{{- end }}
+{{- if .Values.worker.keda.enabled }}
+{{- $k := .Values.worker.keda }}
+---
+# The AI agent scales on its backlog: tickets that are due but not yet picked up by any worker
+# (support_queue_depth{state="due"}, the ZCOUNT of the Redis queue, scraped by Prometheus). Each
+# pod runs worker.concurrency tickets at once, so a growing backlog means the pods are full.
+# CPU is a second trigger. KEDA owns the worker's HPA.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $fullname }}-worker
+  labels: {{- include "sc.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ $fullname }}-worker
+  minReplicaCount: {{ $k.minReplicas }}
+  maxReplicaCount: {{ $k.maxReplicas }}
+  # With minReplicas >= 1 the HPA queries the backlog through KEDA every ~15 s; this only paces
+  # KEDA status refreshes (and activation, if minReplicas is ever 0).
+  pollingInterval: {{ $k.pollingInterval }}
+  # If Prometheus can't be queried, hold a safe replica count instead of scaling to the minimum.
+  fallback:
+    failureThreshold: 3
+    replicas: {{ $k.fallbackReplicas }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - { type: Pods, value: 4, periodSeconds: 30 }
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - { type: Pods, value: 2, periodSeconds: 60 }
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ $k.prometheusAddress | quote }}
+        # Every api and worker pod reports the same queue, hence max().
+        query: max(support_queue_depth{namespace="{{ .Release.Namespace }}", state="due"}) or vector(0)
+        threshold: {{ $k.backlogPerPod | quote }}
+        activationThreshold: {{ $k.activationBacklog | quote }}
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: {{ $k.cpuUtilization | quote }}
+{{- end }}
+{{- if .Values.podDisruptionBudget.enabled }}
+{{- range $name := list "api" "web" "worker" }}
+---
+# Node drains and cluster-autoscaler scale-downs never take a component fully offline.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-{{ $name }}
+  labels: {{- include "sc.labels" $ | nindent 4 }}
+spec:
+  maxUnavailable: {{ $.Values.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "sc.selectorLabels" (dict "ctx" $ "component" $name) | nindent 6 }}
+{{- end }}
+{{- end }}

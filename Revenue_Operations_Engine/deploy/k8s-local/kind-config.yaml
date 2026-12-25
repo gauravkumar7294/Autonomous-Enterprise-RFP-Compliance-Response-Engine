@@ -1,0 +1,14 @@
+# Local 3-node kind cluster for the Revenue Operations Engine.
+# The worker nodes carry fake zone labels so topology spread / CNPG anti-affinity behave as on EKS.
+#   kind create cluster --config deploy/k8s-local/kind-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: revops
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      topology.kubernetes.io/zone: local-a
+  - role: worker
+    labels:
+      topology.kubernetes.io/zone: local-b

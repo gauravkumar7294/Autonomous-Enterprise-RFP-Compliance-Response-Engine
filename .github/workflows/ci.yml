@@ -1,0 +1,135 @@
+# Continuous integration: every pull request and every push to main.
+# Nothing here touches AWS; it only proves the change is safe to merge.
+name: CI
+
+on:
+  pull_request:
+    paths: ["rfp-compliance-engine/**", ".github/workflows/**"]
+  push:
+    branches: [main]
+    paths: ["rfp-compliance-engine/**", ".github/workflows/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: rfp-compliance-engine
+
+jobs:
+  app:
+    name: Typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: rfp, POSTGRES_PASSWORD: rfp, POSTGRES_DB: rfp }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rfp" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgres://rfp:rfp@localhost:5432/rfp
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rfp-compliance-engine/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - name: "Migrations (twice, concurrently: proves the advisory lock)"
+        run: |
+          npm run migrate & first=$!
+          npm run migrate & second=$!
+          wait $first && wait $second
+      - name: Unit + database integration tests
+        run: npm test -w backend
+        env: { RUN_DB_TESTS: "1" }
+
+  images:
+    name: Build and scan images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: rfp-compliance-engine
+          file: rfp-compliance-engine/${{ matrix.component }}/Dockerfile
+          tags: rfp-${{ matrix.component }}:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+      - name: Vulnerability scan (fail on fixable CRITICAL)
+        working-directory: .
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+            --quiet --severity CRITICAL --ignore-unfixed --exit-code 1 rfp-${{ matrix.component }}:ci
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+      - name: Lint and render (staging + production)
+        run: |
+          mkdir -p /tmp/rendered
+          for env in staging production; do
+            helm lint deploy/helm/rfp-engine -f deploy/helm/rfp-engine/values-$env.yaml -f deploy/helm/rfp-engine/ci/test-values.yaml
+            helm template rfp deploy/helm/rfp-engine -n rfp-engine \
+              -f deploy/helm/rfp-engine/values-$env.yaml -f deploy/helm/rfp-engine/ci/test-values.yaml > /tmp/rendered/$env.yaml
+          done
+      - name: Validate against Kubernetes + CRD schemas
+        run: |
+          docker run --rm -v /tmp/rendered:/work ghcr.io/yannh/kubeconform:latest -strict -summary \
+            -kubernetes-version 1.35.0 -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /work/staging.yaml /work/production.yaml
+
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - run: terraform fmt -check -recursive infra/terraform
+      - name: Validate every stack
+        run: |
+          for d in bootstrap envs/staging envs/production; do
+            echo "::group::$d"
+            terraform -chdir=infra/terraform/$d init -backend=false -input=false
+            terraform -chdir=infra/terraform/$d validate
+            echo "::endgroup::"
+          done
+
+  security:
+    name: IaC security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Trivy misconfiguration scan (Terraform, Helm, Dockerfiles)
+        run: |
+          docker run --rm -v "$PWD:/src" aquasec/trivy:latest config --quiet \
+            --severity HIGH,CRITICAL --exit-code 1 --tf-exclude-downloaded-modules \
+            --skip-dirs "node_modules,**/node_modules,**/.terraform,samples,evals" \
+            --helm-values /src/deploy/helm/rfp-engine/ci/test-values.yaml /src

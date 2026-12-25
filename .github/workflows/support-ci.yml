@@ -1,0 +1,143 @@
+# Continuous integration for the self-healing support copilot: every pull request and
+# every push to main that touches it. Nothing here touches AWS; it only proves the change is safe to merge.
+name: Support CI
+
+on:
+  pull_request:
+    paths:
+      - "Self_Healing_Customer_Support/**"
+      - ".github/workflows/support-*.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Self_Healing_Customer_Support/**"
+      - ".github/workflows/support-*.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: support-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: "Self_Healing_Customer_Support"
+
+env:
+  APP_DIR: "Self_Healing_Customer_Support"
+
+jobs:
+  app:
+    name: Typecheck, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17 # migrations create the vector extension
+        env: { POSTGRES_USER: copilot, POSTGRES_PASSWORD: copilot, POSTGRES_DB: copilot }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U copilot" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://copilot:copilot@localhost:5432/copilot
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: "Self_Healing_Customer_Support/package-lock.json"
+      - run: npm ci
+      - run: npm run typecheck
+      - name: "Migrations (twice, concurrently: proves the advisory lock)"
+        run: |
+          npm run migrate & first=$!
+          npm run migrate & second=$!
+          wait $first && wait $second
+      - name: "Unit + safety tests, 100-ticket trajectory eval (offline model)"
+        run: npm test
+      - name: Frontend production build
+        run: npm run build -w frontend
+
+  images:
+    name: Build and scan images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.APP_DIR }}
+          file: ${{ env.APP_DIR }}/${{ matrix.component }}/Dockerfile
+          tags: support-${{ matrix.component }}:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=support-${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=support-${{ matrix.component }}
+      - name: Vulnerability scan (fail on fixable CRITICAL)
+        working-directory: .
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+            --quiet --severity CRITICAL --ignore-unfixed --exit-code 1 support-${{ matrix.component }}:ci
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+      - name: Lint and render (staging + production)
+        run: |
+          chart=deploy/helm/support-copilot
+          mkdir -p /tmp/rendered
+          for env in staging production; do
+            helm lint "$chart" -f "$chart/values-$env.yaml" -f "$chart/ci/test-values.yaml"
+            helm template support "$chart" -n support \
+              -f "$chart/values-$env.yaml" -f "$chart/ci/test-values.yaml" > "/tmp/rendered/$env.yaml"
+          done
+      - name: Validate against Kubernetes + CRD schemas
+        working-directory: .
+        run: |
+          docker run --rm -v /tmp/rendered:/work ghcr.io/yannh/kubeconform:latest -strict -summary \
+            -kubernetes-version 1.35.0 -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /work/staging.yaml /work/production.yaml
+      - name: Validate the Grafana dashboard JSON
+        run: jq -e '.panels | length > 0' deploy/helm/support-copilot/files/grafana-dashboard.json > /dev/null
+
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - run: terraform fmt -check -recursive infra/terraform
+      - name: Validate every stack
+        run: |
+          for d in bootstrap envs/staging envs/production; do
+            echo "::group::$d"
+            terraform -chdir="infra/terraform/$d" init -backend=false -input=false
+            terraform -chdir="infra/terraform/$d" validate
+            echo "::endgroup::"
+          done
+
+  security:
+    name: IaC security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Trivy misconfiguration scan (Terraform, Helm, Dockerfiles)
+        run: |
+          docker run --rm -v "$PWD:/src" aquasec/trivy:latest config --quiet \
+            --severity HIGH,CRITICAL --exit-code 1 --tf-exclude-downloaded-modules \
+            --skip-dirs "node_modules,**/node_modules,**/.terraform,evals" \
+            --helm-values /src/deploy/helm/support-copilot/ci/test-values.yaml /src

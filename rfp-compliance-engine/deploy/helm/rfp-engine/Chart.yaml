@@ -1,0 +1,7 @@
+apiVersion: v2
+name: rfp-engine
+description: RFP & Compliance Response Engine - API, background workers, web dashboard and Slack app
+type: application
+version: 1.0.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"

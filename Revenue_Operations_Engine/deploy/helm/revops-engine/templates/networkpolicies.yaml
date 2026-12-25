@@ -1,0 +1,201 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $fullname := include "revops.fullname" . }}
+{{- $np := .Values.networkPolicy }}
+{{- $rel := .Release.Name | quote }}
+{{- $n8nAll := list "n8n" "n8n-webhook" "n8n-worker" "n8n-import" }}
+# Ingress is default-deny for every pod of this release; each rule below opens one path.
+# Egress stays open: the API and n8n call external APIs (Anthropic, HubSpot, Twilio, Cal.com...).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-default-deny-ingress
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress]
+---
+# Ingress controller / ALB -> web, api (webhooks), n8n.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-ingress-controller
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ $rel }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [web, api, n8n, n8n-webhook] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- if $np.ingressControllerNamespace }}
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.ingressControllerNamespace }} }
+        {{- else }}
+        # ALB with target-type ip connects from VPC addresses.
+        - ipBlock: { cidr: {{ $np.vpcCidr }} }
+        {{- end }}
+      ports:
+        - { port: {{ .Values.web.port }}, protocol: TCP }
+        - { port: {{ .Values.api.port }}, protocol: TCP }
+        - { port: {{ .Values.n8n.port }}, protocol: TCP }
+---
+# web (console BFF), n8n and the n8n import job -> API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-to-api
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "revops.selectorLabels" (dict "ctx" . "component" "api") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ $rel }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [web, {{ join ", " $n8nAll }}] }
+      ports:
+        - { port: {{ .Values.api.port }}, protocol: TCP }
+{{- if .Values.n8n.enabled }}
+---
+# n8n processes talk to each other (import job -> main readiness, N8N_INTERNAL_URL).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-n8n-internal
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ $rel }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [n8n, n8n-webhook, n8n-worker] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ $rel }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [{{ join ", " $n8nAll }}] }
+      ports:
+        - { port: {{ .Values.n8n.port }}, protocol: TCP }
+{{- if .Values.redis.enabled }}
+---
+# n8n -> Redis queue, and KEDA (scaler reads the queue length).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-to-redis
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "revops.selectorLabels" (dict "ctx" . "component" "redis") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ $rel }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [{{ join ", " $n8nAll }}] }
+        {{- if .Values.keda.enabled }}
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Values.keda.namespace }} }
+        {{- end }}
+      ports:
+        - { port: 6379, protocol: TCP }
+{{- end }}
+{{- end }}
+---
+# Prometheus -> /metrics (API, n8n).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-prometheus
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/instance, operator: In, values: [{{ $rel }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [api, n8n, n8n-webhook, n8n-worker] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.monitoringNamespace }} }
+      ports:
+        - { port: {{ .Values.api.port }}, protocol: TCP }
+        - { port: {{ .Values.n8n.port }}, protocol: TCP }
+{{- if eq (include "revops.cnpg" .) "true" }}
+{{- $cluster := include "revops.pgCluster" . }}
+---
+# PostgreSQL instances: replication between instances, poolers, n8n, migration job,
+# CNPG operator (instance manager on 8000) and Prometheus (9187).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-to-postgres
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: {{ $cluster }} }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { cnpg.io/cluster: {{ $cluster }} }
+      ports:
+        - { port: 5432, protocol: TCP }
+        - { port: 8000, protocol: TCP }
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: cnpg.io/poolerName, operator: Exists }
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ $rel }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [api, migrate, {{ join ", " $n8nAll }}] }
+      ports:
+        - { port: 5432, protocol: TCP }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.cnpgOperatorNamespace }} }
+      ports:
+        - { port: 8000, protocol: TCP }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.monitoringNamespace }} }
+      ports:
+        - { port: 9187, protocol: TCP }
+---
+# PgBouncer poolers: API -> 5432, operator, Prometheus (9127).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-allow-to-poolers
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: cnpg.io/poolerName, operator: In, values: [{{ $cluster }}-pooler-rw, {{ $cluster }}-pooler-ro] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/instance, operator: In, values: [{{ $rel }}] }
+              - { key: app.kubernetes.io/component, operator: In, values: [api, migrate] }
+      ports:
+        - { port: 5432, protocol: TCP }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.cnpgOperatorNamespace }} }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.monitoringNamespace }} }
+      ports:
+        - { port: 9127, protocol: TCP }
+        - { port: 8000, protocol: TCP }
+{{- end }}
+{{- end }}

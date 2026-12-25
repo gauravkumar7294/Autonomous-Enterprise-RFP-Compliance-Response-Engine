@@ -1,0 +1,52 @@
+# CI render test: turns every optional feature on so `helm lint` / `helm template` /
+# kubeconform exercise all templates. Dummy, non-secret placeholder values only.
+image:
+  registry: 123456789012.dkr.ecr.us-east-1.amazonaws.com
+  tag: abc1234
+
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/revops-ci-app
+
+externalSecrets:
+  enabled: true
+  remoteKey: revops/ci/app
+
+database:
+  mode: cloudnative-pg
+  cnpg:
+    walStorage: { enabled: true, size: 5Gi }
+    serviceAccountAnnotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/revops-ci-pg-backup
+    backup:
+      enabled: true
+      method: plugin
+      destinationPath: s3://revops-ci-backups/revops/ci
+
+api:
+  autoscaling:
+    requestsPerSecond: { enabled: true, targetAverageValue: "50" }
+
+keda:
+  enabled: true
+
+ingress:
+  enabled: true
+  host: ci.revops.example.com
+  n8nHost: n8n.ci.revops.example.com
+  exposeN8nEditor: true
+  alb:
+    certificateArn: arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000
+  originVerifyHeader:
+    enabled: true
+    value: ci-placeholder-not-a-secret
+
+nodeSelector:
+  karpenter.sh/nodepool: general
+tolerations:
+  - { key: workload, value: revops, effect: NoSchedule }
+
+monitoring:
+  serviceMonitor: { enabled: true }
+  prometheusRule: { enabled: true }
+  grafanaDashboard: { enabled: true }

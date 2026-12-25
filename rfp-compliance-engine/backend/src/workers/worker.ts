@@ -1,89 +1,81 @@
+import { createServer } from "node:http";
 import { Worker } from "bullmq";
-import { aiEnabled, slackEnabled } from "../core/config.js";
-import { query } from "../core/database.js";
-import { getObject } from "../core/storage.js";
-import { audit } from "../db/audit.js";
-import { autoTagDocument, generateInsights } from "../services/aiAssist.js";
-import { indexDocument } from "../services/docIngestor.js";
-import { draftQuestion, exportRfp, parseRfp, redraftFlagged } from "../services/rfpWorkflow.js";
-import { getSettings } from "../services/settings.js";
-import { postMessage } from "../services/slackNotifier.js";
-import { connection, enqueue, queue, QUEUE_NAME, type JobData } from "./queue.js";
+import { config } from "../core/config.js";
+import { pool } from "../core/database.js";
+import { jobDuration, jobsTotal, registry } from "../core/metrics.js";
+import { processJob } from "./processor.js";
+import { connection, queue, QUEUE_NAME, type JobData } from "./queue.js";
 
 /** Background worker: long-running parse/draft/export and AI automation jobs never block the API. */
-
-async function afterIndexed(d: Extract<JobData, { kind: "ingest-doc" }>) {
-  const settings = await getSettings();
-  if (aiEnabled() && (d.autoTag || settings.auto_tag_documents)) {
-    await enqueue({ kind: "autotag-doc", docId: d.docId, apply: Boolean(d.autoTag) });
-  }
-  // New evidence may answer rows that were stuck in review.
-  if (settings.auto_redraft_on_kb_update) {
-    await enqueue({ kind: "redraft-flagged", reason: `knowledge document ${d.filename} indexed` });
-  }
-}
-
-async function expiryWatch() {
-  const { expiry_alert_days: days } = await getSettings();
-  if (days <= 0) return { alerted: 0 };
-  const docs = await query<{ id: string; title: string; expires_at: string }>(
-    `SELECT id, title, expires_at::text FROM knowledge_documents
-     WHERE status='INDEXED' AND expires_at IS NOT NULL
-       AND expires_at > CURRENT_DATE AND expires_at <= CURRENT_DATE + $1::int`,
-    [days],
-  );
-  for (const d of docs) await audit("knowledge_document", d.id, "EXPIRING_SOON", { expires_at: d.expires_at });
-  if (docs.length && slackEnabled()) {
-    const lines = docs.map((d) => `• *${d.title}* expires ${d.expires_at}`).join("\n");
-    await postMessage(`:hourglass: ${docs.length} knowledge document(s) expire within ${days} days and will stop being cited:\n${lines}`).catch(() => {});
-  }
-  return { alerted: docs.length };
-}
-
 const worker = new Worker<JobData>(
   QUEUE_NAME,
-  async (job) => {
-    const d = job.data;
-    switch (d.kind) {
-      case "ingest-doc": {
-        const chunks = await indexDocument(d.docId, await getObject(d.storageKey), d.filename, d.domain);
-        await afterIndexed(d);
-        return { chunks };
-      }
-      case "autotag-doc":
-        return autoTagDocument(d.docId, d.apply);
-      case "parse-rfp":
-        return parseRfp(d.projectId);
-      case "draft-question":
-        return draftQuestion(d.questionId);
-      case "export-rfp":
-        return { key: await exportRfp(d.projectId) };
-      case "insights":
-        return generateInsights(d.projectId);
-      case "redraft-flagged":
-        return { requeued: await redraftFlagged(d.projectId, d.reason) };
-      case "expiry-watch":
-        return expiryWatch();
-    }
-  },
+  async (job) => processJob(job.data),
   {
     connection,
-    concurrency: 5,
-    // Respect LLM rate limits: at most 60 jobs started per minute per worker.
-    limiter: { max: 60, duration: 60_000 },
+    concurrency: config.WORKER_CONCURRENCY,
+    // Protects the LLM provider's rate limit. BullMQ applies this limit to the whole queue,
+    // across all worker pods, so raise WORKER_RATE_MAX together with your LLM quota.
+    limiter: { max: config.WORKER_RATE_MAX, duration: 60_000 },
+    // A job whose worker died (node scale-down, OOM) is retried after this long.
+    lockDuration: 120_000,
   },
 );
 
 // Daily expiry watchdog (idempotent: upsert replaces any existing schedule with this id).
 await queue.upsertJobScheduler("expiry-watch", { pattern: "0 8 * * *" }, { name: "expiry-watch", data: { kind: "expiry-watch" } });
 
-worker.on("completed", (job) => console.log(`✓ ${job.name} ${job.id}`));
-worker.on("failed", (job, err) => console.error(`✗ ${job?.name} ${job?.id}: ${err.message}`));
+const seconds = (job: { processedOn?: number; finishedOn?: number }) =>
+  job.processedOn && job.finishedOn ? (job.finishedOn - job.processedOn) / 1000 : 0;
 
+worker.on("completed", (job) => {
+  jobsTotal.inc({ kind: job.name, status: "completed" });
+  jobDuration.observe({ kind: job.name }, seconds(job));
+  console.log(`✓ ${job.name} ${job.id}`);
+});
+worker.on("failed", (job, err) => {
+  jobsTotal.inc({ kind: job?.name ?? "unknown", status: "failed" });
+  if (job) jobDuration.observe({ kind: job.name }, seconds(job));
+  console.error(`✗ ${job?.name} ${job?.id}: ${err.message}`);
+});
+worker.on("error", (err) => console.error("worker error:", err.message));
+
+// ---- /metrics, /livez, /readyz for Prometheus and Kubernetes probes ----
+let shuttingDown = false;
+const probes = createServer(async (req, res) => {
+  try {
+    if (req.url === "/metrics") {
+      res.writeHead(200, { "Content-Type": registry.contentType }).end(await registry.metrics());
+    } else if (req.url === "/livez") {
+      res.writeHead(200).end("ok");
+    } else if (req.url === "/readyz") {
+      if (shuttingDown || !worker.isRunning()) throw new Error("not running");
+      await Promise.all([pool.query("SELECT 1"), connection.ping()]);
+      res.writeHead(200).end("ok");
+    } else {
+      res.writeHead(404).end();
+    }
+  } catch (err) {
+    res.writeHead(503).end((err as Error).message);
+  }
+});
+probes.listen(config.WORKER_METRICS_PORT, "0.0.0.0");
+
+// ---- Graceful shutdown: finish in-flight jobs (up to the grace period), then exit ----
 const shutdown = async () => {
-  await worker.close();
-  process.exit(0);
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log("SIGTERM: finishing in-flight jobs");
+  const force = setTimeout(() => process.exit(1), config.SHUTDOWN_GRACE_SECONDS * 1000);
+  force.unref();
+  try {
+    await worker.close(); // waits for active jobs; unfinished ones are retried by another pod
+    await Promise.allSettled([queue.close(), pool.end()]);
+    probes.close();
+    await connection.quit().catch(() => {});
+  } finally {
+    process.exit(0);
+  }
 };
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
-console.log("worker started");
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
+console.log(`worker started (concurrency=${config.WORKER_CONCURRENCY}, rate=${config.WORKER_RATE_MAX}/min, metrics :${config.WORKER_METRICS_PORT})`);

@@ -1,0 +1,185 @@
+{
+  "id": "revopsWf04engine",
+  "name": "RevOps 04 · Cal.com booking sync",
+  "nodes": [
+    {
+      "id": "n6",
+      "name": "README",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -400,
+        -260
+      ],
+      "parameters": {
+        "content": "## 04 · Cal.com booking sync\nIn Cal.com → Settings → Developer → Webhooks, subscribe BOOKING_CREATED, BOOKING_RESCHEDULED, BOOKING_CANCELLED to <n8n>/webhook/calcom-events.\nCatches bookings made outside the agent (e.g. the prospect used the link directly) and cancellations.\nAlternative: point Cal.com straight at the engine's /webhooks/calcom with a webhook secret (signature verified).",
+        "height": 300,
+        "width": 380
+      }
+    },
+    {
+      "id": "n1",
+      "name": "Cal.com webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "calcom-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "calcom-events"
+    },
+    {
+      "id": "n2",
+      "name": "Sync booking to lead, HubSpot, Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.REVOPS_API_URL }}/webhooks/calcom",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.REVOPS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ triggerEvent: $json.body.triggerEvent, payload: $json.body.payload }) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "neverError": false
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "n3",
+      "name": "Event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.booking }}",
+                    "rightValue": "CANCELLED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "cancelled"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Cancelled: lead back to ENGAGED, rep alerted in Slack",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        780,
+        -80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "n5",
+      "name": "Created / rescheduled: deal moved to meeting stage",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        780,
+        80
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Cal.com webhook": {
+      "main": [
+        [
+          {
+            "node": "Sync booking to lead, HubSpot, Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync booking to lead, HubSpot, Slack": {
+      "main": [
+        [
+          {
+            "node": "Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Event": {
+      "main": [
+        [
+          {
+            "node": "Cancelled: lead back to ENGAGED, rep alerted in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Created / rescheduled: deal moved to meeting stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  }
+}

@@ -1,0 +1,58 @@
+{{- if .Values.migrations.enabled }}
+{{- $fullname := include "revops.fullname" . }}
+# Database migrations (backend `npm run migrate` = node --import tsx src/db/migrate.ts).
+#   first install : post-install  - the database (CNPG/Aurora) and the synced Secret exist by then
+#   every upgrade : pre-upgrade   - schema is migrated BEFORE new API pods roll out; a failure
+#                                   aborts the upgrade and the old pods keep serving
+# The runner holds a Postgres advisory lock, so running alongside API pods is safe.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fullname }}-migrate
+  labels:
+    {{- include "revops.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    "helm.sh/hook": {{ if .Release.IsInstall }}post-install{{ else }}pre-upgrade{{ end }}
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {{- include "revops.podLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "revops.podSecurityContext" . | nindent 8 }}
+      {{- include "revops.scheduling" . | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "revops.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh", "-c"]
+          # Retry while the database is still starting (fresh CNPG cluster, Aurora failover).
+          args:
+            - |
+              i=0
+              until node --import tsx src/db/migrate.ts; do
+                i=$((i+1))
+                if [ "$i" -ge {{ .Values.migrations.attempts }} ]; then echo "migrations failed after $i attempts"; exit 1; fi
+                echo "migrate attempt $i failed, retrying in 5s"; sleep 5
+              done
+          envFrom:
+            - configMapRef: { name: {{ $fullname }}-config }
+            - secretRef: { name: {{ include "revops.secretName" . }} }
+          env:
+            {{- include "revops.databaseEnv" (dict "ctx" . "direct" true) | nindent 12 }}
+            - { name: HOME, value: /tmp }
+          resources: {{- toYaml .Values.migrations.resources | nindent 12 }}
+          securityContext: {{- include "revops.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+{{- end }}

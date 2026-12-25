@@ -1,0 +1,118 @@
+{{- $fullname := include "revops.fullname" . }}
+{{- $alb := eq .Values.ingress.className "alb" }}
+{{- $services := list (dict "name" "api" "port" .Values.api.port "health" .Values.api.probes.livenessPath) (dict "name" "web" "port" .Values.web.port "health" "/healthz") }}
+{{- if .Values.n8n.enabled }}
+{{- $services = append $services (dict "name" "n8n" "port" .Values.n8n.port "health" "/healthz") }}
+{{- $services = append $services (dict "name" "n8n-worker" "port" .Values.n8n.port "health" "/healthz") }}
+{{- if .Values.n8n.webhook.enabled }}
+{{- $services = append $services (dict "name" "n8n-webhook" "port" .Values.n8n.port "health" "/healthz") }}
+{{- end }}
+{{- end }}
+{{- range $services }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-{{ .name }}
+  labels:
+    {{- include "revops.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ .name }}
+  {{- if $alb }}
+  annotations:
+    # ALB target group health check for this backend.
+    alb.ingress.kubernetes.io/healthcheck-path: {{ .health }}
+    alb.ingress.kubernetes.io/success-codes: "200"
+  {{- end }}
+spec:
+  type: ClusterIP
+  selector: {{- include "revops.selectorLabels" (dict "ctx" $ "component" .name) | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .port }}, targetPort: http }
+{{- end }}
+{{- if .Values.ingress.enabled }}
+{{- $i := .Values.ingress }}
+{{- $n8nWebhookSvc := ternary (printf "%s-n8n-webhook" $fullname) (printf "%s-n8n" $fullname) .Values.n8n.webhook.enabled }}
+---
+# Public entry point. Internet -> CloudFront (CDN, Terraform) -> ALB (this Ingress) -> pods.
+# Only the console and the provider webhooks are public; every other API route (/leads,
+# /hitl/tasks, /metrics, ...) is reachable only inside the cluster (console BFF, n8n).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}
+  labels: {{- include "revops.labels" . | nindent 4 }}
+  annotations:
+    {{- if $alb }}
+    alb.ingress.kubernetes.io/scheme: {{ $i.alb.scheme }}
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/group.name: {{ $i.alb.groupName }}
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: {{ required "ingress.alb.certificateArn is required for the ALB" $i.alb.certificateArn }}
+    {{- with $i.alb.securityGroupId }}
+    # Terraform output alb_security_group_id: only CloudFront origin-facing IPs may reach the ALB.
+    alb.ingress.kubernetes.io/security-groups: {{ . | quote }}
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
+    {{- end }}
+    alb.ingress.kubernetes.io/ssl-policy: {{ $i.alb.sslPolicy }}
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds={{ $i.alb.idleTimeoutSeconds }},routing.http.drop_invalid_header_fields.enabled=true,deletion_protection.enabled={{ $i.alb.deletionProtection }}
+    alb.ingress.kubernetes.io/target-group-attributes: deregistration_delay.timeout_seconds={{ $i.alb.deregistrationDelaySeconds }}
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "10"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    {{- if $i.originVerifyHeader.enabled }}
+    {{- $cond := printf "[{\"field\":\"http-header\",\"httpHeaderConfig\":{\"httpHeaderName\":%s,\"values\":[%s]}}]" ($i.originVerifyHeader.name | toJson) (required "ingress.originVerifyHeader.value is required (pass it with --set from CI)" $i.originVerifyHeader.value | toJson) }}
+    # Rules only match requests that carry CloudFront's secret origin header.
+    alb.ingress.kubernetes.io/conditions.{{ $fullname }}-web: {{ $cond | squote }}
+    alb.ingress.kubernetes.io/conditions.{{ $fullname }}-api: {{ $cond | squote }}
+    {{- if .Values.n8n.enabled }}
+    alb.ingress.kubernetes.io/conditions.{{ $fullname }}-n8n: {{ $cond | squote }}
+    {{- if .Values.n8n.webhook.enabled }}
+    alb.ingress.kubernetes.io/conditions.{{ $fullname }}-n8n-webhook: {{ $cond | squote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- with $i.alb.extraAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
+    {{- with $i.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  ingressClassName: {{ $i.className }}
+  rules:
+    - {{- with $i.host }}
+      host: {{ . }}
+      {{- end }}
+      http:
+        paths:
+          # Provider webhooks (Twilio, Cal.com, inbound replies) -> API.
+          - path: /webhooks
+            pathType: Prefix
+            backend: { service: { name: {{ $fullname }}-api, port: { number: {{ .Values.api.port }} } } }
+          # Slack interactive buttons (HITL approve/reject) -> API.
+          - path: /hitl/slack-actions
+            pathType: Exact
+            backend: { service: { name: {{ $fullname }}-api, port: { number: {{ .Values.api.port }} } } }
+          # Everything else -> console (its BFF proxies to the API server-side).
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ $fullname }}-web, port: { number: {{ .Values.web.port }} } } }
+    {{- if and .Values.n8n.enabled $i.n8nHost }}
+    - host: {{ $i.n8nHost }}
+      http:
+        paths:
+          - path: /webhook
+            pathType: Prefix
+            backend: { service: { name: {{ $n8nWebhookSvc }}, port: { number: {{ .Values.n8n.port }} } } }
+          - path: /webhook-waiting
+            pathType: Prefix
+            backend: { service: { name: {{ $n8nWebhookSvc }}, port: { number: {{ .Values.n8n.port }} } } }
+          {{- if $i.exposeN8nEditor }}
+          # Editor UI + test webhooks (n8n's own login protects it).
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ $fullname }}-n8n, port: { number: {{ .Values.n8n.port }} } } }
+          {{- end }}
+    {{- end }}
+{{- end }}

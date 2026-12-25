@@ -1,0 +1,138 @@
+# Local stand-ins for the AWS managed services, for running the real Helm chart on Docker Desktop
+# Kubernetes. Each block names the AWS piece it replaces. Not for production use.
+#
+#   AWS (Terraform)                         Local (this file)
+#   Aurora PostgreSQL 17 + pgvector     ->  postgres  (pgvector/pgvector:pg17)
+#   ElastiCache Valkey (noeviction)     ->  redis     (redis:7-alpine, password, noeviction)
+#   CloudFront + WAF + ALB              ->  edge      (nginx: same path routing, static-asset cache)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: support-infra
+---
+# The app namespace enforces the same Pod Security level as production ("restricted").
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: support
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: support-infra }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg17
+          env:
+            - { name: POSTGRES_USER, value: copilot }
+            - { name: POSTGRES_PASSWORD, value: copilot-local }
+            - { name: POSTGRES_DB, value: copilot }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          args: [-c, max_connections=300]
+          ports: [{ containerPort: 5432 }]
+          readinessProbe: { exec: { command: [pg_isready, -U, copilot] }, periodSeconds: 5 }
+          resources: { requests: { cpu: 100m, memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes: [{ name: data, emptyDir: {} }, { name: run, emptyDir: {} }, { name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: support-infra }
+spec: { selector: { app: postgres }, ports: [{ port: 5432 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis, namespace: support-infra }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # Same eviction policy as the ElastiCache parameter group: queue entries and locks must never be evicted.
+          args: [--requirepass, redis-local, --maxmemory, 128mb, --maxmemory-policy, noeviction]
+          ports: [{ containerPort: 6379 }]
+          readinessProbe: { exec: { command: [redis-cli, -a, redis-local, --no-auth-warning, ping] }, periodSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 64Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: data, mountPath: /data }]
+      volumes: [{ name: data, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, namespace: support-infra }
+spec: { selector: { app: redis }, ports: [{ port: 6379 }] }
+---
+# Edge: plays CloudFront (caches /_next/static/*) and the ALB (routes /api/v1/webhooks/* to the api
+# pods, everything else, incl. the console's /api/* BFF, to the web pods). X-Cache-Status shows
+# whether the "CDN" served a static asset.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: edge, namespace: support-infra }
+data:
+  default.conf: |
+    proxy_cache_path /tmp/cache levels=1:2 keys_zone=static:10m max_size=200m inactive=1d use_temp_path=off;
+    upstream api { server support-api.support.svc.cluster.local:8000; keepalive 32; }
+    upstream web { server support-web.support.svc.cluster.local:3000; keepalive 32; }
+    server {
+      listen 8080;
+      client_max_body_size 2m;
+      proxy_http_version 1.1;
+      proxy_set_header Connection "";
+      proxy_set_header Host $host;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      location /_next/static/ {
+        proxy_cache static;
+        proxy_cache_valid 200 1d;
+        add_header X-Cache-Status $upstream_cache_status always;
+        proxy_pass http://web;
+      }
+      location /api/v1/webhooks/ { proxy_pass http://api; }
+      # Live events (SSE) through the BFF: no buffering, long reads.
+      location /api/events { proxy_buffering off; proxy_read_timeout 1h; proxy_pass http://web; }
+      location / { proxy_read_timeout 120s; proxy_pass http://web; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: edge, namespace: support-infra }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: edge } }
+  template:
+    metadata: { labels: { app: edge } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, fsGroup: 101, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { tcpSocket: { port: 8080 }, periodSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 32Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: conf, mountPath: /etc/nginx/conf.d }, { name: tmp, mountPath: /tmp }]
+      volumes: [{ name: conf, configMap: { name: edge } }, { name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: edge, namespace: support-infra }
+spec:
+  selector: { app: edge }
+  ports: [{ port: 8080, targetPort: 8080 }]

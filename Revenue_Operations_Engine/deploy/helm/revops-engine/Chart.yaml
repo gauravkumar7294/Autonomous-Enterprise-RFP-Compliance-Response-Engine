@@ -1,0 +1,8 @@
+apiVersion: v2
+name: revops-engine
+description: Revenue Operations Engine - Fastify API, Next.js console, n8n (queue mode) and PostgreSQL (Aurora or CloudNativePG)
+type: application
+version: 1.0.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+keywords: [revops, n8n, fastify, nextjs, cloudnative-pg]

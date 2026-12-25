@@ -1,0 +1,189 @@
+{{- $fullname := include "revops.fullname" . }}
+{{- /* Pod autoscaling. Node autoscaling is Karpenter: pending pods => new nodes within ~1 min. */}}
+{{- $a := .Values.api.autoscaling }}
+{{- if $a.enabled }}
+---
+# API: CPU + memory + requests/second per pod (prometheus-adapter custom metric).
+# The HPA picks whichever metric asks for the most replicas.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-api
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $fullname }}-api }
+  minReplicas: {{ $a.minReplicas }}
+  maxReplicas: {{ $a.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ $a.targetCPUUtilizationPercentage }} }
+    - type: Resource
+      resource:
+        name: memory
+        target: { type: Utilization, averageUtilization: {{ $a.targetMemoryUtilizationPercentage }} }
+    {{- if $a.requestsPerSecond.enabled }}
+    - type: Pods
+      pods:
+        metric: { name: revops_http_requests_per_second }
+        target: { type: AverageValue, averageValue: {{ $a.requestsPerSecond.targetAverageValue | quote }} }
+    {{- end }}
+  behavior:
+    # Scale up fast on a spike...
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+        - { type: Pods, value: 4, periodSeconds: 30 }
+    # ...scale down slowly so short dips don't cause churn.
+    scaleDown:
+      stabilizationWindowSeconds: {{ $a.scaleDownStabilizationSeconds }}
+      policies:
+        - { type: Percent, value: 25, periodSeconds: 60 }
+{{- end }}
+{{- $w := .Values.web.autoscaling }}
+{{- if $w.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-web
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $fullname }}-web }
+  minReplicas: {{ $w.minReplicas }}
+  maxReplicas: {{ $w.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ $w.targetCPUUtilizationPercentage }} }
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+    scaleDown:
+      stabilizationWindowSeconds: {{ $w.scaleDownStabilizationSeconds }}
+      policies:
+        - { type: Percent, value: 25, periodSeconds: 60 }
+{{- end }}
+{{- if .Values.n8n.enabled }}
+{{- $h := .Values.n8n.webhook.autoscaling }}
+{{- if and .Values.n8n.webhook.enabled $h.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-n8n-webhook
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $fullname }}-n8n-webhook }
+  minReplicas: {{ $h.minReplicas }}
+  maxReplicas: {{ $h.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ $h.targetCPUUtilizationPercentage }} }
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+{{- end }}
+{{- if .Values.keda.enabled }}
+{{- $k := .Values.keda }}
+{{- if and (not .Values.redis.enabled) .Values.redis.external.passwordKey }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ $fullname }}-redis
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  secretTargetRef:
+    - { parameter: password, name: {{ include "revops.secretName" . }}, key: {{ .Values.redis.external.passwordKey }} }
+{{- end }}
+---
+# n8n workers scale on the Bull queue: waiting executions live in the Redis list bull:jobs:wait.
+# KEDA creates and owns the HPA for the worker Deployment.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $fullname }}-n8n-worker
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ $fullname }}-n8n-worker
+  minReplicaCount: {{ $k.minReplicas }}
+  maxReplicaCount: {{ $k.maxReplicas }}
+  pollingInterval: {{ $k.pollingInterval }}
+  cooldownPeriod: {{ $k.cooldownPeriod }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - { type: Pods, value: 2, periodSeconds: 60 }
+  triggers:
+    - type: redis
+      metadata:
+        address: "{{ include "revops.redisHost" . }}:{{ include "revops.redisPort" . }}"
+        listName: bull:jobs:wait
+        listLength: {{ $k.listLength | quote }}
+        enableTLS: {{ and (not .Values.redis.enabled) .Values.redis.external.tls | toString | quote }}
+      {{- if and (not .Values.redis.enabled) .Values.redis.external.passwordKey }}
+      authenticationRef:
+        name: {{ $fullname }}-redis
+      {{- end }}
+    # Also scale on CPU for long executions that are running but no longer waiting.
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"
+{{- else if .Values.n8n.worker.autoscaling.enabled }}
+{{- $wk := .Values.n8n.worker.autoscaling }}
+---
+# KEDA disabled: CPU-based HPA for n8n workers.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-n8n-worker
+  labels: {{- include "revops.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $fullname }}-n8n-worker }
+  minReplicas: {{ $wk.minReplicas }}
+  maxReplicas: {{ $wk.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ $wk.targetCPUUtilizationPercentage }} }
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+{{- end }}
+{{- end }}
+{{- if .Values.podDisruptionBudget.enabled }}
+{{- $pdb := list "api" "web" }}
+{{- if .Values.n8n.enabled }}
+{{- $pdb = append $pdb "n8n-worker" }}
+{{- if .Values.n8n.webhook.enabled }}{{- $pdb = append $pdb "n8n-webhook" }}{{- end }}
+{{- end }}
+{{- range $name := $pdb }}
+---
+# Node drains and Karpenter consolidation never take a component fully offline.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-{{ $name }}
+  labels: {{- include "revops.labels" $ | nindent 4 }}
+spec:
+  # maxUnavailable (not minAvailable) so a single-replica component never blocks node drains.
+  maxUnavailable: {{ $.Values.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "revops.selectorLabels" (dict "ctx" $ "component" $name) | nindent 6 }}
+{{- end }}
+{{- end }}

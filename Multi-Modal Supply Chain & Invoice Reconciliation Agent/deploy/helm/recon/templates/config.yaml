@@ -1,0 +1,64 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount.name }}
+  labels: {{- include "recon.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+{{- /* Derived defaults first; anything in .Values.env (including the SSM-published env) overrides them. */}}
+{{- $env := dict
+  "API_PUBLIC_URL" .Values.publicUrl
+  "WEB_PUBLIC_URL" .Values.publicUrl
+  "AWS_REGION" .Values.externalSecrets.region
+  "TEMPORAL_ADDRESS" (required "temporal.address is required" .Values.temporal.address)
+  "TEMPORAL_NAMESPACE" .Values.temporal.namespace
+  "TEMPORAL_TASK_QUEUE" .Values.temporal.taskQueue
+}}
+{{- $env = mergeOverwrite $env .Values.env }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "recon.fullname" . }}-config
+  labels: {{- include "recon.labels" . | nindent 4 }}
+data:
+  {{- range $k, $v := $env }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+{{- if .Values.externalSecrets.enabled }}
+---
+# Namespaced store: uses the External Secrets controller's own AWS identity (EKS Pod Identity),
+# which Terraform scopes to this environment's secrets only.
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: {{ include "recon.fullname" . }}-aws
+  labels: {{- include "recon.labels" . | nindent 4 }}
+spec:
+  provider:
+    aws:
+      service: SecretsManager
+      region: {{ .Values.externalSecrets.region }}
+---
+# DATABASE_URL / DATABASE_READ_URL / WEBHOOK_TOKEN / ERP_API_KEY (written by Terraform) plus
+# ANTHROPIC_API_KEY / TEMPORAL_API_KEY / SLACK_WEBHOOK_URL (added by you to the integrations secret).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ include "recon.fullname" . }}-secrets
+  labels: {{- include "recon.labels" . | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.externalSecrets.refreshInterval }}
+  secretStoreRef:
+    kind: SecretStore
+    name: {{ include "recon.fullname" . }}-aws
+  target:
+    name: {{ include "recon.secretName" . }}
+    creationPolicy: Owner
+  dataFrom:
+    - extract:
+        key: {{ required "externalSecrets.appSecretName is required" .Values.externalSecrets.appSecretName }}
+    {{- with .Values.externalSecrets.integrationsSecretName }}
+    - extract:
+        key: {{ . }}
+    {{- end }}
+{{- end }}

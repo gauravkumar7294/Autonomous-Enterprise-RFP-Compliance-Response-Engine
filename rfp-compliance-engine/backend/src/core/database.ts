@@ -1,7 +1,14 @@
 import pg from "pg";
 import { config } from "./config.js";
 
-export const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 10 });
+export const pool = new pg.Pool({
+  connectionString: config.DATABASE_URL,
+  max: config.DB_POOL_MAX,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
+});
+// An idle client losing its connection (DB failover, RDS Proxy recycle) must not crash the process.
+pool.on("error", (err) => console.error("postgres pool error:", err.message));
 
 export async function query<T extends pg.QueryResultRow = pg.QueryResultRow>(
   text: string,

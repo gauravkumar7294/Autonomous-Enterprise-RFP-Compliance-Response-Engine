@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/*
+ * "Forest & Honey" palette on the same light, editorial SaaS layout: white canvas with soft
+ * honey and sage washes, near-black ink, a deep forest green for dark bands, honey-gold primary
+ * buttons (black text), sage chips with green ink, 20px cards with hairline borders.
+ * Token names are kept for compatibility: peach = honey, lav = sage, teal = forest green.
+ * Previous original palette (to revert): peach #f4bf96, peach-soft #fdf1e7, lav #efeafb,
+ * lav-ink #5b45a8, teal #04252f, teal-2 #0b3a47.
+ * Headings in Red Hat Display, UI text in Figtree.
+ */
+@theme inline {
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  --font-display: var(--font-redhat), var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+}
+@theme {
+  --color-ink: #111111;
+  --color-body: #4a5154;
+  --color-mute: #7a8285;
+  --color-line: #ecebe4;
+  --color-surface: #fafaf6;
+  --color-peach: #f2c46d;
+  --color-peach-soft: #fdf5e4;
+  --color-lav: #e6f0e9;
+  --color-lav-ink: #2f6b4f;
+  --color-teal: #10302a;
+  --color-teal-2: #1b453c;
+  --color-hot: #e5484d;
+  --color-warm: #d9822b;
+  --color-good: #2f8a4f;
+  --shadow-card: 0px 1px 2px rgba(16, 48, 42, 0.03);
+  --shadow-lift: 0px 1px 2px rgba(16, 48, 42, 0.04), 0px 30px 60px -36px rgba(16, 48, 42, 0.4);
+}
+
+html { scroll-padding-top: 80px; }
+body { background: #fff; color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.02em; }
+*:focus-visible { outline: 2px solid var(--color-teal); outline-offset: 2px; }
+.wash { background: radial-gradient(60% 80% at 10% 0%, #fbe6c2 0%, transparent 60%), radial-gradient(50% 70% at 95% 10%, #dcefe2 0%, transparent 60%), #fff; }
+.accent-text { background: linear-gradient(90deg, #c2410c, #d97706 55%, #2f6b4f); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

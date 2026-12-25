@@ -1,0 +1,7 @@
+apiVersion: v2
+name: recon
+description: Clearmatch invoice reconciliation - API (with AP Copilot and mock ERP), Temporal worker and web dashboard
+type: application
+version: 1.0.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"

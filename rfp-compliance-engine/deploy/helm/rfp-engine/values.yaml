@@ -1,0 +1,139 @@
+# Default values. Environment files (values-staging.yaml / values-production.yaml) override these,
+# and the CD pipeline adds the infrastructure values Terraform publishes to SSM
+# (target group ARNs, bucket, secret names) plus the image tag.
+
+image:
+  registry: ""            # e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com (set by CD)
+  backendRepository: rfp-engine-backend
+  frontendRepository: rfp-engine-frontend
+  tag: ""                 # git SHA (set by CD). Tags are immutable in ECR.
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  # Must match the EKS Pod Identity association Terraform creates (grants S3 access).
+  name: rfp-engine
+
+# Public URL of the app (CloudFront domain).
+publicUrl: https://rfp.example.com
+
+# Non-secret configuration, rendered into a ConfigMap and loaded by every backend process.
+env:
+  NODE_ENV: production
+  AUTH_ENABLED: "true"
+  STORAGE_DRIVER: s3
+  LLM_PROVIDER: openai
+  OTP_PROVIDER: console
+  CONFIDENCE_THRESHOLD: "0.75"
+  RETRIEVE_TOP_K: "15"
+  RERANK_TOP_N: "4"
+  MAX_DRAFT_ATTEMPTS: "2"
+  DB_POOL_MAX: "10"
+  WORKER_CONCURRENCY: "5"
+  # Global jobs/minute across ALL workers (BullMQ limiter). Size it to your LLM rate limit.
+  WORKER_RATE_MAX: "300"
+  SLACK_REVIEW_CHANNEL: "#security-reviews"
+
+# Secrets come from AWS Secrets Manager through External Secrets Operator.
+externalSecrets:
+  enabled: true
+  region: us-east-1
+  refreshInterval: 1h
+  # Secrets Manager secret names. "app" is written by Terraform (DB/Redis URLs, JWT secret);
+  # "integrations" holds third-party API keys you add yourself (never stored in Terraform state).
+  appSecretName: ""
+  integrationsSecretName: ""
+
+# AWS Load Balancer Controller TargetGroupBindings: register pods into the target groups of the
+# ALB that Terraform owns. ARNs come from Terraform (SSM parameter) via the CD pipeline.
+targetGroups:
+  api: ""
+  web: ""
+  slack: ""
+
+api:
+  replicas: 2
+  port: 8000
+  resources:
+    requests: { cpu: 250m, memory: 384Mi }
+    limits: { memory: 768Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 65
+  terminationGracePeriodSeconds: 45
+  preStopSleepSeconds: 15
+
+web:
+  replicas: 2
+  port: 3000
+  resources:
+    requests: { cpu: 200m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 65
+  terminationGracePeriodSeconds: 30
+  preStopSleepSeconds: 15
+
+worker:
+  replicas: 1
+  metricsPort: 9100
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+  # Event-driven autoscaling on queue depth (KEDA). KEDA owns the worker's HPA.
+  keda:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 10
+    # Target waiting jobs per worker pod.
+    listLength: "20"
+    pollingInterval: 15
+    cooldownPeriod: 300
+    # ElastiCache has in-transit encryption on, so KEDA connects with TLS.
+    redisTLS: true
+  # Long LLM jobs: give in-flight work time to finish before the pod is killed.
+  terminationGracePeriodSeconds: 150
+  shutdownGraceSeconds: 120
+
+slack:
+  enabled: false
+  port: 3001
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 384Mi }
+
+# Run DB migrations in an init container of every api/worker pod. The runner takes a
+# Postgres advisory lock, so concurrent pods apply each migration exactly once.
+migrations:
+  enabled: true
+
+podDisruptionBudget:
+  enabled: true
+  # maxUnavailable (not minAvailable) so a single-replica component never blocks node drains.
+  maxUnavailable: 1
+
+networkPolicy:
+  enabled: true
+  # Load balancer traffic comes from inside the VPC (ALB nodes use VPC addresses).
+  vpcCidr: 10.0.0.0/16
+  monitoringNamespace: monitoring
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+  prometheusRule:
+    enabled: true
+  grafanaDashboard:
+    enabled: true
+  alerts:
+    errorRatePercent: 5
+    p95LatencySeconds: 2
+    queueBacklog: 500
+
+nodeSelector: {}
+tolerations: []

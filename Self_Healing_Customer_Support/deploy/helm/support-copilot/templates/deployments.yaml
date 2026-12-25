@@ -1,0 +1,253 @@
+{{- $fullname := include "sc.fullname" . }}
+{{- $configChecksum := include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+# ------------------------------------------------------------------ API (webhooks + operator API + SSE)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "sc.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.api.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 25%, maxUnavailable: 0 }
+  selector:
+    matchLabels: {{- include "sc.selectorLabels" (dict "ctx" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sc.labels" . | nindent 8 }}
+        app.kubernetes.io/component: api
+      annotations:
+        checksum/config: {{ $configChecksum }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
+      securityContext: {{- include "sc.podSecurityContext" . | nindent 8 }}
+      {{- include "sc.spread" (dict "ctx" . "component" "api") | nindent 6 }}
+      {{- include "sc.migrateInit" . | nindent 6 }}
+      containers:
+        - name: api
+          image: {{ include "sc.backendImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "--import", "tsx", "src/main.ts"]
+          ports:
+            - { name: http, containerPort: {{ .Values.api.port }} }
+          envFrom: {{- include "sc.backendEnvFrom" . | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          # /readyz checks Postgres and Redis: a pod that can't reach them leaves the target group.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Liveness only checks the process, so a dependency outage never restarts every pod at once.
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 4
+          lifecycle:
+            # Keep serving while the load balancer deregisters this pod, then SIGTERM drains it.
+            preStop:
+              sleep: { seconds: {{ .Values.api.preStopSleepSeconds }} }
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext: {{- include "sc.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+      {{- include "sc.scheduling" . | nindent 6 }}
+---
+# ------------------------------------------------------------------ WORKER (the AI agent)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-worker
+  labels:
+    {{- include "sc.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  {{- if not .Values.worker.keda.enabled }}
+  replicas: {{ .Values.worker.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 25%, maxUnavailable: 0 }
+  selector:
+    matchLabels: {{- include "sc.selectorLabels" (dict "ctx" . "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sc.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+      annotations:
+        checksum/config: {{ $configChecksum }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      # After SIGTERM the worker stops taking tickets and finishes the ones in flight. Tickets it
+      # never started stay in Redis for the other pods; a cut-off run's lock expires and it re-runs.
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      securityContext: {{- include "sc.podSecurityContext" . | nindent 8 }}
+      {{- include "sc.spread" (dict "ctx" . "component" "worker") | nindent 6 }}
+      {{- include "sc.migrateInit" . | nindent 6 }}
+      containers:
+        - name: worker
+          image: {{ include "sc.backendImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "--import", "tsx", "src/worker.ts"]
+          ports:
+            - { name: metrics, containerPort: {{ .Values.worker.metricsPort }} }
+          envFrom: {{- include "sc.backendEnvFrom" . | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: metrics }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # /healthz fails only if the queue poll loop stops advancing (a wedged process).
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext: {{- include "sc.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+      {{- include "sc.scheduling" . | nindent 6 }}
+---
+# ------------------------------------------------------------------ WEB (Next.js console + /api BFF; static assets come from CloudFront/S3)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-web
+  labels:
+    {{- include "sc.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  {{- if not .Values.web.autoscaling.enabled }}
+  replicas: {{ .Values.web.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 25%, maxUnavailable: 0 }
+  selector:
+    matchLabels: {{- include "sc.selectorLabels" (dict "ctx" . "component" "web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sc.labels" . | nindent 8 }}
+        app.kubernetes.io/component: web
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.web.terminationGracePeriodSeconds }}
+      securityContext: {{- include "sc.podSecurityContext" . | nindent 8 }}
+      {{- include "sc.spread" (dict "ctx" . "component" "web") | nindent 6 }}
+      containers:
+        - name: web
+          image: {{ include "sc.frontendImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ .Values.web.port }} }
+          env:
+            - { name: PORT, value: {{ .Values.web.port | quote }} }
+            - { name: HOSTNAME, value: "0.0.0.0" }
+            - { name: BACKEND_URL, value: {{ include "sc.apiUrl" . | quote }} }
+            {{- if .Values.mockSaas.enabled }}
+            - { name: MOCK_URL, value: {{ include "sc.mockUrl" . | quote }} }
+            {{- end }}
+            # Only the console's own operator token, not the backend's secrets.
+            - name: OPERATOR_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "sc.secretName" . }}, key: OPERATOR_TOKEN }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep: { seconds: {{ .Values.web.preStopSleepSeconds }} }
+          resources: {{- toYaml .Values.web.resources | nindent 12 }}
+          securityContext: {{- include "sc.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: next-cache, mountPath: /app/frontend/.next/cache }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+        - { name: next-cache, emptyDir: { sizeLimit: 256Mi } }
+      {{- include "sc.scheduling" . | nindent 6 }}
+{{- if .Values.mockSaas.enabled }}
+---
+# ------------------------------------------------------------------ MOCK SAAS (demo only: one pod, in-memory state)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-mock
+  labels:
+    {{- include "sc.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mock
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  # Never two copies: each would hold its own customers, charges and tickets.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "sc.selectorLabels" (dict "ctx" . "component" "mock") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sc.labels" . | nindent 8 }}
+        app.kubernetes.io/component: mock
+      annotations:
+        checksum/config: {{ $configChecksum }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      securityContext: {{- include "sc.podSecurityContext" . | nindent 8 }}
+      # Migrated schema first: the mock continues ticket numbering past ids already in Postgres.
+      {{- include "sc.migrateInit" . | nindent 6 }}
+      containers:
+        - name: mock
+          image: {{ include "sc.backendImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "--import", "tsx", "src/main.ts"]
+          ports:
+            - { name: http, containerPort: {{ .Values.api.port }} }
+          envFrom: {{- include "sc.backendEnvFrom" . | nindent 12 }}
+          env:
+            - { name: MOCK_SAAS_SERVE, value: "true" }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            failureThreshold: 3
+          resources: {{- toYaml .Values.mockSaas.resources | nindent 12 }}
+          securityContext: {{- include "sc.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+      {{- include "sc.scheduling" . | nindent 6 }}
+{{- end }}

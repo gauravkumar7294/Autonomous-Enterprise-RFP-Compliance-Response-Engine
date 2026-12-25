@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+/*
+ * Design language (inspired by modern AI-SaaS marketing sites): white canvas with soft peach and
+ * lavender washes, near-black ink, a deep teal-navy for dark bands, warm peach primary buttons,
+ * an orange→pink→violet gradient reserved for headline accents, 20px cards with hairline
+ * borders, numbered agent badges and pill stats. Headings in Red Hat Display, UI in Figtree.
+ */
+@theme inline {
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-display: var(--font-redhat), var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+}
+
+@theme {
+  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace;
+
+  --color-canvas: #ffffff;
+  --color-panel: #ffffff;
+  --color-surface: #fbfaf8;
+  --color-sunken: #f6f4f1;
+  --color-line: #ebebeb;
+  --color-line-strong: #dcdad6;
+
+  --color-ink: #111111;
+  --color-ink-2: #4a5154;
+  --color-muted: #737b7e;
+
+  --color-navy: #04252f;
+  --color-navy-2: #0b3a47;
+
+  --color-peach: #f4bf96;
+  --color-peach-strong: #eeab79;
+  --color-peach-soft: #fdf3ea;
+  --color-peach-ink: #a4501a;
+
+  --color-violet: #7b4fd6;
+  --color-violet-soft: #f4effd;
+  --color-violet-ink: #5b34b8;
+  --color-coral: #e8703a;
+  --color-pink: #e0457b;
+
+  /* Kept for components that use the old accent names */
+  --color-accent: #7b4fd6;
+  --color-accent-strong: #5b34b8;
+  --color-accent-soft: #f4effd;
+
+  --color-good: #067647;
+  --color-good-soft: #ecfdf3;
+  --color-warn: #b54708;
+  --color-warn-soft: #fffaeb;
+  --color-crit: #c01048;
+  --color-crit-soft: #fff1f3;
+  --color-info: #175cd3;
+  --color-info-soft: #eff8ff;
+
+  --series-1: #e8703a;
+  --series-2: #7b4fd6;
+
+  --radius-card: 20px;
+  --shadow-card: 0 1px 2px rgb(4 37 47 / 0.03);
+  --shadow-lift: 0 1px 2px rgb(4 37 47 / 0.05), 0 30px 60px -30px rgb(4 37 47 / 0.28);
+  --shadow-pop: 0 0 0 3px rgb(255 255 255 / 0.85), 0 10px 20px -12px rgb(83 65 128 / 0.5);
+
+  --animate-fade-in: fade-in 0.3s ease-out both;
+  --animate-fade-up: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@utility text-gradient {
+  background-image: linear-gradient(90deg, #f27b3d 0%, #e0457b 50%, #9b51e0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility bg-wash {
+  background-image:
+    radial-gradient(60% 50% at 8% 0%, rgb(244 191 150 / 0.28), transparent 70%),
+    radial-gradient(45% 55% at 100% 30%, rgb(155 81 224 / 0.14), transparent 70%);
+}
+
+@utility bg-peach-card {
+  background-image: linear-gradient(180deg, #fdf3ea 0%, #ffffff 60%);
+}
+
+@utility bg-violet-card {
+  background-image: linear-gradient(180deg, #f4effd 0%, #ffffff 60%);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-violet);
+  outline-offset: 2px;
+}
